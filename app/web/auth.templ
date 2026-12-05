@@ -1,0 +1,258 @@
+package web
+
+import (
+	"nexussds.com/jobrunr/app/auth"
+	"nexussds.com/jobrunr/app/config"
+)
+
+// LoginView is what the login page needs.
+type LoginView struct {
+	Mode   auth.Mode
+	Next   string
+	CSRF   string // pre-login CSRF token for the static password form
+	Error  string
+	Issuer string
+}
+
+// authShell is a bare page for sign-in: no navbar, and no htmx boosting (the
+// OIDC button leaves the site).
+templ authShell(title string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ pageTitle(title) }</title>
+			<link rel="stylesheet" href="/static/bootstrap.css"/>
+			<link rel="stylesheet" href="/static/app.css"/>
+		</head>
+		<body class="bg-light">
+			<div class="container" style="max-width: 26rem; margin-top: 12vh">
+				<h1 class="h3 text-center mb-4">{ config.Brand() }</h1>
+				{ children... }
+			</div>
+		</body>
+	</html>
+}
+
+templ LoginPage(v LoginView) {
+	@authShell("Sign in") {
+		<div class="card">
+			<div class="card-body">
+				<h2 class="h5 mb-3">Sign in</h2>
+				if v.Error != "" {
+					<div class="alert alert-danger" role="alert">{ v.Error }</div>
+				}
+				if v.Mode == auth.ModeOIDC {
+					<a class="btn btn-primary w-100" href={ templ.URL("/oidc/login?next=" + queryEscape(v.Next)) }>
+						Sign in with single sign-on
+					</a>
+					<p class="text-muted small mt-3 mb-0">Identity provider: { v.Issuer }</p>
+				} else {
+					<form method="post" action="/login">
+						<input type="hidden" name="csrf_token" value={ v.CSRF }/>
+						<input type="hidden" name="next" value={ v.Next }/>
+						<div class="mb-3">
+							<label for="password" class="form-label">Password</label>
+							<input id="password" name="password" type="password" class="form-control" autocomplete="current-password" autofocus required maxlength="72"/>
+						</div>
+						<button type="submit" class="btn btn-primary w-100">Sign in</button>
+					</form>
+				}
+			</div>
+		</div>
+	}
+}
+
+// SecurityView is the authentication settings form. Secrets are never sent back:
+// only whether they are set.
+type SecurityView struct {
+	Cfg         auth.Config
+	AdminSet    bool
+	OperatorSet bool
+	ViewerSet   bool
+	SecretSet   bool
+	RedirectURL string
+	Saved       bool
+}
+
+templ SecurityPage(v SecurityView) {
+	@Layout("security", "Authentication") {
+		if v.Saved {
+			@Alert("success", "Authentication settings saved.")
+		}
+		if v.Cfg.Mode == auth.ModeNone {
+			@Alert("warning", "Authentication is off: anyone who can reach this server has full administrator access, including running arbitrary scripts.")
+		}
+		<form hx-post="/security" x-data={ "{ mode: '" + string(v.Cfg.Mode) + "' }" }>
+			@Card("Authentication type") {
+				<div class="form-check">
+					<input class="form-check-input" type="radio" name="mode" id="mode-none" value="none" x-model="mode"/>
+					<label class="form-check-label" for="mode-none"><strong>None</strong> - no sign-in (only for trusted networks)</label>
+				</div>
+				<div class="form-check">
+					<input class="form-check-input" type="radio" name="mode" id="mode-static" value="static" x-model="mode"/>
+					<label class="form-check-label" for="mode-static"><strong>Shared static passwords</strong> - one password per role</label>
+				</div>
+				<div class="form-check">
+					<input class="form-check-input" type="radio" name="mode" id="mode-oidc" value="oidc" x-model="mode"/>
+					<label class="form-check-label" for="mode-oidc"><strong>OpenID Connect</strong> - single sign-on (authorization code flow with PKCE)</label>
+				</div>
+				<p class="text-muted small mt-3 mb-0">
+					Roles: <strong>admin</strong> can do everything including tools, connections, hooks and server configuration;
+					<strong>operator</strong> can submit jobs, view history and manage output files;
+					<strong>viewer</strong> can only view history.
+					Saving signs out every other session. If you lock yourself out, stop the server and run <code>jobrunr auth reset</code>.
+				</p>
+			}
+			<div x-show="mode === 'static'" x-cloak>
+				@Card("Shared passwords") {
+					<p class="text-muted">
+						Passwords are stored as bcrypt hashes. Leave a field empty to keep the current password. Each role needs a different password.
+						API clients can send the operator (or admin) password as the HTTP Basic password.
+					</p>
+					@passwordField("admin_password", "Admin password", v.AdminSet, true)
+					@passwordField("operator_password", "Operator password", v.OperatorSet, false)
+					@passwordField("viewer_password", "Viewer password (optional)", v.ViewerSet, false)
+					if v.ViewerSet {
+						<div class="form-check">
+							<input class="form-check-input" type="checkbox" name="clear_viewer" id="clear_viewer" value="1"/>
+							<label class="form-check-label" for="clear_viewer">Remove the viewer password (disables viewer sign-in)</label>
+						</div>
+					}
+				}
+			</div>
+			<div x-show="mode === 'oidc'" x-cloak>
+				@Card("OpenID Connect provider") {
+					<p class="text-muted">
+						Register this redirect URL with your provider: <code class="user-select-all">{ v.RedirectURL }</code>
+					</p>
+					<div class="row g-2 mb-3">
+						<div class="col-md-9">
+							<label class="form-label" for="oidc_issuer">Issuer URL</label>
+							<input id="oidc_issuer" name="oidc_issuer" class="form-control" value={ v.Cfg.OIDC.Issuer } placeholder="https://login.example.com/realms/main"/>
+						</div>
+						<div class="col-md-3 d-flex align-items-end">
+							<button
+								type="button"
+								class="btn btn-outline-primary w-100"
+								hx-post="/security/discover"
+								hx-include="#oidc_issuer"
+								hx-target="#oidc-endpoints"
+								hx-swap="outerHTML"
+							>Discover</button>
+						</div>
+					</div>
+					<p class="text-muted small">Discover reads <code>/.well-known/openid-configuration</code> from the issuer and fills in the endpoints below.</p>
+					@OIDCEndpoints(v.Cfg.OIDC)
+					<div class="row g-2 mb-3">
+						<div class="col-md-6">
+							<label class="form-label" for="oidc_client_id">Client ID</label>
+							<input id="oidc_client_id" name="oidc_client_id" class="form-control" value={ v.Cfg.OIDC.ClientID } autocomplete="off"/>
+						</div>
+						<div class="col-md-6">
+							<label class="form-label" for="oidc_client_secret">Client secret</label>
+							<input
+								id="oidc_client_secret"
+								name="oidc_client_secret"
+								type="password"
+								class="form-control"
+								autocomplete="new-password"
+								placeholder={ secretPlaceholder(v.SecretSet) }
+							/>
+						</div>
+						<div class="col-md-6">
+							<label class="form-label" for="oidc_redirect_url">Redirect URL (optional)</label>
+							<input id="oidc_redirect_url" name="oidc_redirect_url" class="form-control" value={ v.Cfg.OIDC.RedirectURL } placeholder={ v.RedirectURL }/>
+						</div>
+						<div class="col-md-6">
+							<label class="form-label" for="oidc_scopes">Scopes</label>
+							<input id="oidc_scopes" name="oidc_scopes" class="form-control" value={ v.Cfg.OIDC.Scopes } placeholder={ auth.DefaultScopes }/>
+						</div>
+						<div class="col-md-6">
+							<label class="form-label" for="oidc_audience">API token audience (optional)</label>
+							<input id="oidc_audience" name="oidc_audience" class="form-control" value={ v.Cfg.OIDC.Audience } placeholder="defaults to the client ID"/>
+						</div>
+						<div class="col-12">
+							<div class="form-check">
+								<input class="form-check-input" type="checkbox" name="oidc_allow_hs256" id="oidc_allow_hs256" value="1" checked?={ v.Cfg.OIDC.AllowHS256 }/>
+								<label class="form-check-label" for="oidc_allow_hs256">Also accept HS256 tokens, verified with the client secret</label>
+							</div>
+							<div class="form-text">
+								For providers that sign with the client secret when no signing key is set (for example authentik).
+								Needs a client secret of at least 32 characters. RS256 tokens from the provider's JWKS are still accepted. Prefer giving the provider a signing key.
+							</div>
+						</div>
+					</div>
+				}
+				@Card("Role mapping") {
+					<p class="text-muted">
+						Roles come from one claim of the ID token (or userinfo). Use a dotted path for nested claims, e.g. <code>realm_access.roles</code>.
+						Enter the value the provider uses for each role; several values may be separated by commas.
+						A user with none of them cannot sign in.
+					</p>
+					<div class="row g-2">
+						<div class="col-md-6">
+							<label class="form-label" for="oidc_role_type">ROLE_TYPE (role claim)</label>
+							<input id="oidc_role_type" name="oidc_role_type" class="form-control" value={ v.Cfg.OIDC.RoleType } placeholder="roles"/>
+						</div>
+						<div class="col-md-6"></div>
+						<div class="col-md-4">
+							<label class="form-label" for="oidc_role_admin">ROLE_ADMIN</label>
+							<input id="oidc_role_admin" name="oidc_role_admin" class="form-control" value={ v.Cfg.OIDC.RoleAdmin } placeholder="jobrunr-admin"/>
+						</div>
+						<div class="col-md-4">
+							<label class="form-label" for="oidc_role_operator">ROLE_OPERATOR</label>
+							<input id="oidc_role_operator" name="oidc_role_operator" class="form-control" value={ v.Cfg.OIDC.RoleOperator } placeholder="jobrunr-operator"/>
+						</div>
+						<div class="col-md-4">
+							<label class="form-label" for="oidc_role_viewer">ROLE_VIEWER</label>
+							<input id="oidc_role_viewer" name="oidc_role_viewer" class="form-control" value={ v.Cfg.OIDC.RoleViewer } placeholder="jobrunr-viewer"/>
+						</div>
+					</div>
+				}
+			</div>
+			<button type="submit" class="btn btn-primary mb-4">Save authentication settings</button>
+		</form>
+	}
+}
+
+// OIDCEndpoints is the swappable block the Discover button fills in.
+templ OIDCEndpoints(o auth.OIDCConfig) {
+	<div id="oidc-endpoints" class="row g-2 mb-3">
+		<div class="col-md-6">
+			<label class="form-label" for="oidc_auth_url">Authorization endpoint</label>
+			<input id="oidc_auth_url" name="oidc_auth_url" class="form-control" value={ o.AuthURL }/>
+		</div>
+		<div class="col-md-6">
+			<label class="form-label" for="oidc_token_url">Token endpoint</label>
+			<input id="oidc_token_url" name="oidc_token_url" class="form-control" value={ o.TokenURL }/>
+		</div>
+		<div class="col-md-6">
+			<label class="form-label" for="oidc_jwks_url">JWKS URL</label>
+			<input id="oidc_jwks_url" name="oidc_jwks_url" class="form-control" value={ o.JWKSURL }/>
+		</div>
+		<div class="col-md-6">
+			<label class="form-label" for="oidc_userinfo_url">Userinfo endpoint (optional)</label>
+			<input id="oidc_userinfo_url" name="oidc_userinfo_url" class="form-control" value={ o.UserinfoURL }/>
+		</div>
+	</div>
+}
+
+templ passwordField(name, label string, set, required bool) {
+	<div class="mb-3">
+		<label class="form-label" for={ name }>{ label }</label>
+		<input
+			id={ name }
+			name={ name }
+			type="password"
+			class="form-control"
+			autocomplete="new-password"
+			maxlength="72"
+			placeholder={ secretPlaceholder(set) }
+		/>
+		if required && !set {
+			<div class="form-text">Required: this is the only way to administer the server once authentication is on.</div>
+		}
+	</div>
+}

@@ -52,6 +52,8 @@ func Register(app *fiber.App) {
 
 	app.Get("/connections", connectionsPage)
 	app.Post("/connections", connectionSave)
+	app.Post("/connections/key/export", keyExport)
+	app.Post("/connections/key/rekey", keyRekey)
 	app.Delete("/connections/:name", connectionDelete)
 
 	app.Get("/csv/:file", csvDownload)

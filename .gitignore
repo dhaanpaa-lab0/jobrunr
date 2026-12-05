@@ -329,3 +329,5 @@ output/
 
 # Storage for user exit scripts as well as tool/job scripts
 storage/
+
+*.db.key

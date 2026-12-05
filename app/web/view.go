@@ -77,7 +77,7 @@ func matchesFilter(job queue.Job, term string) bool {
 	if term == "" {
 		return true
 	}
-	for _, v := range []string{job.ID, job.Tool, job.Command, job.Status} {
+	for _, v := range []string{job.ID, job.Tool, job.Command, job.Status, job.SubmittedBy} {
 		if strings.Contains(strings.ToLower(v), term) {
 			return true
 		}

@@ -6,3 +6,16 @@ brand: Job Runner      # JOBRUNR_BRAND / --brand
 port: 8089             # JOBRUNR_PORT / --port
 workers: 4             # JOBRUNR_WORKERS / --workers
 retention_days: 30     # JOBRUNR_RETENTION_DAYS / --retention-days (0 keeps everything)
+
+# public_url: https://jobs.example.com   # JOBRUNR_PUBLIC_URL (behind a reverse proxy)
+
+# Authentication is normally set up on the Authentication page. These only seed the
+# first start (flat keys; the matching env vars are JOBRUNR_AUTH_MODE, JOBRUNR_OIDC_ISSUER, ...).
+# auth_mode: none          # none | static | oidc
+# auth_admin_password: ""
+# oidc_issuer: ""
+# oidc_client_id: ""
+# oidc_role_type: roles
+# oidc_role_admin: jobrunr-admin
+# oidc_role_operator: jobrunr-operator
+# oidc_role_viewer: jobrunr-viewer

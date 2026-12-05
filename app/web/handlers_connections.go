@@ -29,7 +29,8 @@ func connectionsPage(c *fiber.Ctx) error {
 			}
 		}
 	}
-	return render(c, ConnectionsPage(list, form, c.Query("notice")))
+	source, canRekey := backend.Queue().KeyInfo()
+	return render(c, ConnectionsPage(list, form, c.Query("notice"), KeyStatus{Source: source, CanRekey: canRekey}))
 }
 
 // connectionSave creates or updates a connection. A blank password keeps the
@@ -74,4 +75,25 @@ func connectionDelete(c *fiber.Ctx) error {
 		return flashError(c, fiber.StatusInternalServerError, "could not delete connection")
 	}
 	return c.Status(fiber.StatusOK).Send(nil) // empty body: htmx removes the row
+}
+
+// keyExport reveals the encryption key so it can be set as JOBRUNR_SECRET_KEY.
+// It is a POST (CSRF protected, never cached or prefetched) and admin only.
+func keyExport(c *fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
+	return render(c, KeyExport(backend.Queue().ExportKey()))
+}
+
+// keyRekey replaces the key with a new random one and re-encrypts every password.
+func keyRekey(c *fiber.Ctx) error {
+	if err := backend.Queue().Rekey(); err != nil {
+		log.Errorf("connections: rekey: %v", err)
+		return flashError(c, fiber.StatusUnprocessableEntity, "could not rekey: "+err.Error())
+	}
+	target := "/connections?notice=" + url.QueryEscape("Encryption key replaced and all connection passwords re-encrypted. Export the new key if you keep it in JOBRUNR_SECRET_KEY.")
+	if isHTMX(c) {
+		c.Set("HX-Redirect", target)
+		return c.Status(fiber.StatusOK).Send(nil)
+	}
+	return c.Redirect(target, fiber.StatusSeeOther)
 }

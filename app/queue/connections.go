@@ -23,7 +23,7 @@ var (
 )
 
 // Connection is a stored PostgreSQL or MariaDB connection used by SQL tools. The password
-// is kept in the database file (mode 0600) in clear text and is never returned
+// is encrypted at rest (see secrets.go) and is never returned
 // by the API or shown in the UI; see Public.
 type Connection struct {
 	Name     string `json:"name"`
@@ -138,9 +138,16 @@ func (q *Queue) SaveConnection(c Connection, keepPassword bool) error {
 			if old := b.Get([]byte(c.Name)); old != nil {
 				var prev Connection
 				if json.Unmarshal(old, &prev) == nil {
-					c.Password = prev.Password
+					c.Password = prev.Password // already encrypted
 				}
 			}
+		}
+		if !strings.HasPrefix(c.Password, encPrefix) {
+			enc, err := q.encryptSecret(c.Password)
+			if err != nil {
+				return err
+			}
+			c.Password = enc
 		}
 		data, err := json.Marshal(c)
 		if err != nil {
@@ -160,6 +167,10 @@ func (q *Queue) GetConnection(name string) (Connection, error) {
 		}
 		return json.Unmarshal(v, &c)
 	})
+	if err != nil {
+		return c, err
+	}
+	c.Password, err = q.decryptSecret(c.Password)
 	return c, err
 }
 
@@ -170,6 +181,11 @@ func (q *Queue) ListConnections() ([]Connection, error) {
 		return tx.Bucket(bucketConnections).ForEach(func(_, v []byte) error {
 			var c Connection
 			if json.Unmarshal(v, &c) == nil {
+				if pw, err := q.decryptSecret(c.Password); err == nil {
+					c.Password = pw
+				} else {
+					c.Password = "" // unreadable; PasswordSet would then be false
+				}
 				list = append(list, c)
 			}
 			return nil

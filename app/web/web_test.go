@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"nexussds.com/jobrunr/app/auth"
 	"nexussds.com/jobrunr/app/backend"
 	"nexussds.com/jobrunr/app/persistence"
 	"nexussds.com/jobrunr/app/queue"
@@ -42,6 +43,12 @@ func TestMain(m *testing.M) {
 
 // newApp builds the full app (JSON API + HTML UI) on temp data and tools dirs.
 func newApp(t *testing.T) *fiber.App {
+	app, _ := newAppAuth(t, false)
+	return app
+}
+
+// newAppAuth is newApp, optionally with the authentication middleware and routes.
+func newAppAuth(t *testing.T, secured bool) (*fiber.App, *auth.Service) {
 	t.Helper()
 	data, tools, output := t.TempDir(), t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(tools, "echo.tool.yaml"), []byte(echoTool), 0o644); err != nil {
@@ -54,11 +61,19 @@ func newApp(t *testing.T) *fiber.App {
 	})
 	t.Setenv("JOBRUNR_BRAND", "Test Brand")
 
-	app := fiber.New()
+	app := fiber.New(fiber.Config{ErrorHandler: backend.ErrorHandler})
+	var svc *auth.Service
+	if secured {
+		svc = auth.NewService(backend.Queue)
+		app.Use(svc.Middleware())
+	}
 	backend.SetupRoutes(app)
+	if secured {
+		RegisterAuth(app, svc)
+	}
 	Register(app)
 	t.Cleanup(func() { backend.Queue().Close() })
-	return app
+	return app, svc
 }
 
 type resp struct {

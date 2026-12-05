@@ -1,6 +1,9 @@
 package web
 
-import "nexussds.com/jobrunr/app/config"
+import (
+	"nexussds.com/jobrunr/app/auth"
+	"nexussds.com/jobrunr/app/config"
+)
 
 // Layout is the page shell. All pages are full documents; htmx boosts links
 // and forms so navigation swaps only the body.
@@ -18,7 +21,7 @@ templ Layout(active, title string) {
 			<script src="/static/app.js" defer></script>
 			<script src="/static/alpine.min.js" defer></script>
 		</head>
-		<body hx-boost="true" hx-ext="sse">
+		<body hx-boost="true" hx-ext="sse" hx-headers={ csrfHeaders(ctx) }>
 			@navbar(active)
 			<div class="container">
 				<div id="flash"></div>
@@ -44,32 +47,58 @@ templ navbar(active string) {
 			</button>
 			<div class="collapse navbar-collapse" id="mainNav" x-bind:class="{ 'show': open }">
 				<ul class="navbar-nav me-auto">
-					<li class="nav-item">
-						<a class={ "nav-link", templ.KV("active", active == "history") } href="/">History</a>
-					</li>
-					<li class="nav-item">
-						<a class={ "nav-link", templ.KV("active", active == "run") } href="/run">Runner</a>
-					</li>
-					<li class="nav-item">
-						<a class={ "nav-link", templ.KV("active", active == "settings") } href="/settings">Settings</a>
-					</li>
-					<li class="nav-item">
-						<a class={ "nav-link", templ.KV("active", active == "connections") } href="/connections">Connections</a>
-					</li>
-					<li class="nav-item">
-						<a class={ "nav-link", templ.KV("active", active == "tools") } href="/tools">Tool Files</a>
-					</li>
-					<li class="nav-item">
-						<a class={ "nav-link", templ.KV("active", active == "hooks") } href="/hooks">Global Hooks</a>
-					</li>
-					<li class="nav-item">
-						<a class={ "nav-link", templ.KV("active", active == "files") } href="/files">Output Files</a>
-					</li>
+					if canSee(ctx, auth.RoleViewer) {
+						<li class="nav-item">
+							<a class={ "nav-link", templ.KV("active", active == "history") } href="/">History</a>
+						</li>
+					}
+					if canSee(ctx, auth.RoleOperator) {
+						<li class="nav-item">
+							<a class={ "nav-link", templ.KV("active", active == "run") } href="/run">Runner</a>
+						</li>
+					}
+					if canSee(ctx, auth.RoleAdmin) {
+						<li class="nav-item">
+							<a class={ "nav-link", templ.KV("active", active == "settings") } href="/settings">Settings</a>
+						</li>
+					}
+					if canSee(ctx, auth.RoleAdmin) {
+						<li class="nav-item">
+							<a class={ "nav-link", templ.KV("active", active == "connections") } href="/connections">Connections</a>
+						</li>
+					}
+					if canSee(ctx, auth.RoleAdmin) {
+						<li class="nav-item">
+							<a class={ "nav-link", templ.KV("active", active == "tools") } href="/tools">Tool Files</a>
+						</li>
+					}
+					if canSee(ctx, auth.RoleAdmin) {
+						<li class="nav-item">
+							<a class={ "nav-link", templ.KV("active", active == "hooks") } href="/hooks">Global Hooks</a>
+						</li>
+					}
+					if canSee(ctx, auth.RoleOperator) {
+						<li class="nav-item">
+							<a class={ "nav-link", templ.KV("active", active == "files") } href="/files">Output Files</a>
+						</li>
+					}
+					if canSee(ctx, auth.RoleAdmin) {
+						<li class="nav-item">
+							<a class={ "nav-link", templ.KV("active", active == "security") } href="/security">Authentication</a>
+						</li>
+					}
 				</ul>
 				<form class="d-flex" role="search" action="/jobs" method="get">
 					<input class="form-control me-2" type="search" name="id" maxlength="7" placeholder="Job #" aria-label="Job number" required/>
 					<button class="btn btn-light" type="submit">Watch</button>
 				</form>
+				if p := auth.FromContext(ctx); p != nil && p.Via == "session" {
+					<form class="d-flex align-items-center ms-lg-3 mt-2 mt-lg-0" method="post" action="/logout">
+						<input type="hidden" name="csrf_token" value={ p.CSRF }/>
+						<span class="navbar-text me-2 text-nowrap">{ p.Name } ({ p.Role.String() })</span>
+						<button class="btn btn-outline-light btn-sm" type="submit">Sign out</button>
+					</form>
+				}
 			</div>
 		</div>
 	</nav>

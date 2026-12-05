@@ -17,12 +17,53 @@ type ConnectionForm struct {
 	AuthSource  string
 }
 
-templ ConnectionsPage(conns []queue.Connection, f ConnectionForm, notice string) {
+// KeyStatus describes the password encryption key for the key card.
+type KeyStatus struct {
+	Source   string // "env" or "file"
+	CanRekey bool
+}
+
+templ KeyExport(key string) {
+	<div class="alert alert-warning mt-3" role="alert">
+		<p class="mb-2">Keep this key secret. To manage the key yourself, set it in the server's environment and restart:</p>
+		<pre class="mb-2"><code>JOBRUNR_SECRET_KEY={ key }</code></pre>
+		<p class="mb-0 small">The environment variable takes precedence over the key file. Rekeying again makes this value obsolete.</p>
+	</div>
+}
+
+templ KeyCard(k KeyStatus) {
+	@Card("Password Encryption Key") {
+		<p class="text-muted">
+			Connection passwords are encrypted with AES-256-GCM.
+			if k.Source == "env" {
+				The key is supplied by the <code>JOBRUNR_SECRET_KEY</code> environment variable; change it there and restart.
+			} else {
+				The key is stored in a key file next to the database. Export it to move it into <code>JOBRUNR_SECRET_KEY</code>
+				or to back it up; without it the stored passwords cannot be read.
+			}
+		</p>
+		<div class="d-flex gap-2">
+			<button type="button" class="btn btn-outline-secondary" hx-post="/connections/key/export" hx-target="#key-export" hx-swap="innerHTML">Export key</button>
+			if k.CanRekey {
+				<button
+					type="button"
+					class="btn btn-outline-danger"
+					hx-post="/connections/key/rekey"
+					hx-swap="none"
+					hx-confirm="Generate a new key and re-encrypt all connection passwords? Any previously exported key stops working."
+				>Generate new key (rekey)</button>
+			}
+		</div>
+		<div id="key-export"></div>
+	}
+}
+
+templ ConnectionsPage(conns []queue.Connection, f ConnectionForm, notice string, key KeyStatus) {
 	@Layout("connections", "Connections") {
 		@Card("Database Connections") {
 			<p class="text-muted">
-				Stored connections are used by SQL tools (PostgreSQL, MariaDB, MongoDB, SQLite and DuckDB) and by Lua/JavaScript tools (SQLite and DuckDB) (see <a href="/tools">Tool Files</a>). Passwords are kept
-				in the server's database file and are never displayed again.
+				Stored connections are used by SQL tools (PostgreSQL, MariaDB, MongoDB, SQLite and DuckDB) and by Lua/JavaScript tools (SQLite and DuckDB) (see <a href="/tools">Tool Files</a>). Passwords are stored
+				encrypted in the server's database file and are never displayed again.
 			</p>
 			if notice != "" {
 				@Alert("success", notice)
@@ -146,5 +187,6 @@ templ ConnectionsPage(conns []queue.Connection, f ConnectionForm, notice string)
 				</table>
 			</div>
 		}
+		@KeyCard(key)
 	}
 }

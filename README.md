@@ -514,6 +514,20 @@ implicitly there, and the `DELIMITER` command is not supported (see
 `tools/mariadb_list_tables.tool.yaml`). Tables show at most 1000 rows
 and cells are cut at 80 characters. `timeout` works as for other tools.
 
+### Connection password encryption
+
+Passwords of stored connections are encrypted at rest (AES-256-GCM). The key is
+`JOBRUNR_SECRET_KEY` if set, otherwise a key file `<database>.key` (mode 0600) that
+is created next to the queue database on first start. Passwords saved by earlier
+versions are encrypted automatically on the next start. Back the key up with the
+database: without it the stored passwords cannot be decrypted and must be re-entered.
+
+The **Connections** page has a *Password Encryption Key* card (administrators only):
+*Export key* shows the key as a ready-to-use `JOBRUNR_SECRET_KEY=...` line, and
+*Generate new key (rekey)* replaces the key and re-encrypts every stored password
+(any previously exported key is then obsolete). While `JOBRUNR_SECRET_KEY` is set it
+takes precedence, and rekeying is disabled; change the variable and restart instead.
+
 ### CSV output
 
 Set `csv: true` on a SQL/MongoDB tool (or tick **Also save results as CSV** in the
@@ -571,6 +585,59 @@ documents (nested values show as JSON, missing fields as `NULL`, up to 1000
 documents); a pipeline ending in `$out`/`$merge` prints `OK, 0 documents`.
 `{{.p | sqlq}}` (and `jsonq`) insert a safely quoted JSON string. OS-user login
 is not available for MongoDB. See `tools/mongodb_orders_per_customer.tool.yaml`.
+
+## Authentication and roles
+
+Authentication is configured on the **Authentication** page (admin only) and stored in the job
+database. There are three types:
+
+| Type | Sign-in |
+|---|---|
+| **None** (default) | No sign-in. Everyone has full administrator access, including running arbitrary scripts. Only use this on a trusted network. |
+| **Shared static passwords** | One password per role (admin, operator, optional viewer), stored as bcrypt hashes. Users sign in with just the password. |
+| **OpenID Connect** | Single sign-on with the authorization-code flow and PKCE (S256), state and nonce checks. |
+
+Roles (each includes the ones below it):
+
+| Role | Can |
+|---|---|
+| `admin` | Everything: tools, connections, global hooks, settings, authentication |
+| `operator` | Submit jobs, view history, manage output files |
+| `viewer` | View history and job output only |
+
+Sessions are server-side (random token in an `HttpOnly`, `SameSite=Lax` cookie, `Secure` over HTTPS) and last 12 hours.
+State-changing requests with a session need the session's CSRF token (the UI sends it automatically) and, if
+the browser sends an `Origin` header, it must be this server. Failed logins are throttled per address.
+Every job records who queued it in `submitted_by`, shown in the history and returned by the API.
+
+**OpenID Connect settings.** Enter the issuer URL and press **Discover**: the endpoints are read from
+`<issuer>/.well-known/openid-configuration` and can still be edited. Register the shown redirect URL
+(`<public url>/oidc/callback`) with your provider. Role mapping:
+
+| Setting | Meaning |
+|---|---|
+| `ROLE_TYPE` | The claim holding the user's roles, e.g. `roles` or `groups`. A dotted path reaches nested claims (`realm_access.roles`). The ID token is checked first, then the userinfo endpoint. |
+| `ROLE_ADMIN` / `ROLE_OPERATOR` / `ROLE_VIEWER` | The claim value(s) that grant each role (comma separated for several). The highest matching role wins; a user with none cannot sign in. |
+
+**API credentials.** `POST /api/jobs` accepts any one of:
+
+- a **JWT** (`Authorization: Bearer <token>`, OIDC mode; issuer, signature, expiry and audience are checked, the audience defaults to the client ID, and the role claim must map to operator or admin),
+- the **operator** (or admin) **password** (`Authorization: Basic`, any user name, static mode),
+- the tool's own **submission password** (`X-Tool-Password`), which only allows submitting that tool.
+
+The other API endpoints need the role shown in the table above with a bearer token or Basic password.
+Operators and admins do not need a tool's submission password.
+
+**Bootstrap and recovery.** On the first start the settings are seeded from `JOBRUNR_AUTH_MODE`
+(`none`, `static` or `oidc`), `JOBRUNR_AUTH_ADMIN_PASSWORD`, `JOBRUNR_AUTH_OPERATOR_PASSWORD`,
+`JOBRUNR_AUTH_VIEWER_PASSWORD` (plain text, hashed on import, or an existing bcrypt hash) and
+`JOBRUNR_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_REDIRECT_URL`, `_SCOPES`, `_AUDIENCE`,
+`_ALLOW_HS256` (accept HS256 tokens signed with the client secret, 32+ characters), `_ROLE_TYPE`, `_ROLE_ADMIN`, `_ROLE_OPERATOR`, `_ROLE_VIEWER`. After that the values stored from the web UI win.
+Behind a reverse proxy set `JOBRUNR_PUBLIC_URL` (e.g. `https://jobs.example.com`) so redirect URLs, Secure cookies and
+the origin check use the public address. If you lock yourself out, stop the server and run
+`jobrunr auth reset`, which turns authentication off.
+
+The OIDC client secret is stored in the database file (it must be sent to the provider), so protect `data/`.
 
 ## Queued jobs
 
@@ -643,7 +710,7 @@ The JSON API (for scripts) is separate from the UI routes above.
 |---|---|
 | `GET /api/available_tools` | List of configured tools |
 | `GET /api/selected_tool/:tool` | Definition for one tool |
-| `POST /api/jobs` | Queue a job: `{"tool":"RUN_PING","args":{...}}` returns `{"job_id":"..."}`. To schedule it add either `"run_at":"2026-12-25T09:30:00Z"` (RFC 3339) or `"delay_hours"` / `"delay_minutes"` (not both); the job then has status `scheduled` and a `run_at`. If the tool has a submission password, send it as `X-Tool-Password` (see below) |
+| `POST /api/jobs` | Queue a job: `{"tool":"RUN_PING","args":{...}}` returns `{"job_id":"..."}`. To schedule it add either `"run_at":"2026-12-25T09:30:00Z"` (RFC 3339) or `"delay_hours"` / `"delay_minutes"` (not both); the job then has status `scheduled` and a `run_at`. If the tool has a submission password, send it as `X-Tool-Password` (see below). With authentication on, send a bearer token or the operator password instead (see [Authentication](#authentication-and-roles)) |
 | `GET /api/jobs/:id/csv` | Download a SQL/MongoDB job's result as CSV (`?result=N`; needs `csv: true` on the tool) |
 | `GET /api/jobs/:id/output` | Stored output so far: `{"job_id","status","done","lines":[...]}` |
 | `GET /api/jobs?limit=100` | Job history, newest first (default 100, max 1000) |

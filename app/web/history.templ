@@ -18,7 +18,7 @@ templ HistoryPage(jobs []queue.Job, filter string) {
 				name="q"
 				value={ filter }
 				class="form-control mb-3"
-				placeholder="Filter by job #, tool, command or status"
+				placeholder="Filter by job #, tool, command, status or submitter"
 				autocomplete="off"
 			/>
 			<div class="table-responsive">
@@ -29,6 +29,7 @@ templ HistoryPage(jobs []queue.Job, filter string) {
 							<th>Tool</th>
 							<th>Command</th>
 							<th>Status</th>
+							<th>Submitted by</th>
 							<th>Queued</th>
 							<th>Duration</th>
 							<th></th>
@@ -52,7 +53,7 @@ templ HistoryPage(jobs []queue.Job, filter string) {
 // HistoryRows is the polled <tbody> content.
 templ HistoryRows(jobs []queue.Job) {
 	if len(jobs) == 0 {
-		<tr><td colspan="7" class="text-muted">No jobs found.</td></tr>
+		<tr><td colspan="8" class="text-muted">No jobs found.</td></tr>
 	}
 	for _, job := range jobs {
 		<tr>
@@ -60,6 +61,7 @@ templ HistoryRows(jobs []queue.Job) {
 			<td>{ job.Tool }</td>
 			<td><code title={ job.Command }>{ commandSummary(job) }</code></td>
 			<td><span class={ "badge", badgeClass(job.Status) }>{ job.Status }</span></td>
+			<td>{ job.SubmittedBy }</td>
 			<td>@localTime(job.Created)</td>
 			<td>{ duration(job) }</td>
 			<td class="text-end">

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/log"
+	"nexussds.com/jobrunr/app/auth"
 	"nexussds.com/jobrunr/app/backend/toolmanager"
 	"nexussds.com/jobrunr/app/config"
 	"nexussds.com/jobrunr/app/persistence"
@@ -132,9 +133,6 @@ type enqueueRequest struct {
 	// Optional scheduling: RunAt is an RFC 3339 timestamp; DelayHours and
 	// DelayMinutes run the job that long from now. Use one or the other.
 	RunAt string `json:"run_at"`
-	// Password (optional) protects the job: only its bcrypt hash is stored, and
-	// reading the job's status or output via the API then needs the same password.
-	Password string `json:"password"`
 	// ToolPassword is the tool's submission password (or send it in the
 	// X-Tool-Password header) for tools configured to require one.
 	ToolPassword string `json:"tool_password"`
@@ -177,7 +175,18 @@ var (
 	ErrBadCommand   = errors.New("cannot build command")
 	// ErrSubmitDenied: the tool has a submission password and it was missing or wrong.
 	ErrSubmitDenied = toolmanager.ErrSubmitPassword
+	// ErrAuthRequired: the caller sent no credentials and the tool has no
+	// submission password that could stand in for them.
+	ErrAuthRequired = errors.New("authentication required")
 )
+
+// SubmitOptions fills the credential-related options from the request's principal.
+func SubmitOptions(p *auth.Principal, opt EnqueueOptions) EnqueueOptions {
+	opt.SubmittedBy = p.SubmittedBy()
+	opt.SkipSubmitPassword = p.BypassesToolPassword()
+	opt.RequireSubmitPassword = p != nil && p.Via == "anonymous"
+	return opt
+}
 
 // EnqueueOptions are the optional extras for EnqueueTool.
 type EnqueueOptions struct {
@@ -185,6 +194,15 @@ type EnqueueOptions struct {
 
 	// SubmitPassword is the tool's submission password, if the tool has one.
 	SubmitPassword string
+
+	// SubmittedBy is recorded on the job (see queue.Job.SubmittedBy).
+	SubmittedBy string
+	// SkipSubmitPassword lets an authenticated operator submit a protected
+	// tool without its password.
+	SkipSubmitPassword bool
+	// RequireSubmitPassword is for callers with no credentials of their own:
+	// the tool must have a submission password and it must match.
+	RequireSubmitPassword bool
 }
 
 // EnqueueTool renders a tool's command from args and the global settings and
@@ -196,8 +214,13 @@ func EnqueueTool(toolName string, args map[string]interface{}, opt EnqueueOption
 	if tool == nil {
 		return nil, ErrToolNotFound
 	}
-	if err := tool.CheckSubmitPassword(opt.SubmitPassword); err != nil {
-		return nil, err
+	if opt.RequireSubmitPassword && !tool.SubmitProtected() {
+		return nil, ErrAuthRequired
+	}
+	if !opt.SkipSubmitPassword {
+		if err := tool.CheckSubmitPassword(opt.SubmitPassword); err != nil {
+			return nil, err
+		}
 	}
 	if args == nil {
 		args = map[string]interface{}{}
@@ -207,7 +230,7 @@ func EnqueueTool(toolName string, args map[string]interface{}, opt EnqueueOption
 		return nil, fmt.Errorf("%w: %v", ErrBadCommand, err)
 	}
 	return jobQueue.Enqueue(strings.ToUpper(strings.TrimSpace(toolName)),
-		queue.Spec{Command: rendered.Command, Shell: rendered.Shell, Env: rendered.Env, Before: rendered.Before, After: rendered.After, Timeout: rendered.Timeout, RunAt: opt.RunAt, CSV: rendered.CSV}, args)
+		queue.Spec{Command: rendered.Command, Shell: rendered.Shell, Env: rendered.Env, Before: rendered.Before, After: rendered.After, Timeout: rendered.Timeout, RunAt: opt.RunAt, CSV: rendered.CSV, SubmittedBy: opt.SubmittedBy}, args)
 }
 
 // ToolPasswordHeader carries a protected tool's submission password.
@@ -231,8 +254,11 @@ func enqueueJobHandler(ctx *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())
 	}
-	job, err := EnqueueTool(req.Tool, req.Args, EnqueueOptions{RunAt: runAt, SubmitPassword: toolPassword(ctx, req.ToolPassword)})
+	job, err := EnqueueTool(req.Tool, req.Args, SubmitOptions(auth.PrincipalOf(ctx), EnqueueOptions{RunAt: runAt, SubmitPassword: toolPassword(ctx, req.ToolPassword)}))
 	switch {
+	case errors.Is(err, ErrAuthRequired):
+		ctx.Set(fiber.HeaderWWWAuthenticate, `Bearer realm="jobrunr"`)
+		return fiber.NewError(fiber.StatusUnauthorized, "authentication required: send a bearer token, an operator password (HTTP Basic), or the tool's submission password in the "+ToolPasswordHeader+" header")
 	case errors.Is(err, ErrToolNotFound):
 		return fiber.NewError(fiber.StatusNotFound, "tool not found")
 	case errors.Is(err, ErrSubmitDenied):

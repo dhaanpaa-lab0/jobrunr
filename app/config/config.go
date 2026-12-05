@@ -35,6 +35,7 @@ const (
 	KeyPort          = "port"
 	KeyWorkers       = "workers"
 	KeyRetentionDays = "retention_days"
+	KeyPublicURL     = "public_url"
 )
 
 func init() {
@@ -125,4 +126,12 @@ func RetentionPeriod() time.Duration {
 		n = DefaultRetentionDays
 	}
 	return time.Duration(n) * 24 * time.Hour
+}
+
+// PublicURL is the externally visible base URL (JOBRUNR_PUBLIC_URL), e.g.
+// https://jobs.example.com. It is used for the OIDC redirect URL, to decide
+// whether cookies are Secure, and as an accepted origin behind a reverse proxy.
+// Empty means "derive it from each request".
+func PublicURL() string {
+	return strings.TrimRight(strings.TrimSpace(viper.GetString(KeyPublicURL)), "/")
 }

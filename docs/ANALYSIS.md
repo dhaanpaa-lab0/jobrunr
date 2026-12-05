@@ -15,8 +15,8 @@ The execution engine is largely there. The product around it is not.
 |---|---|---|
 | 1 | Run containerized | Mostly met |
 | 2 | Shell scripts and declarative exports | Met |
-| 3 | Multiple users via OIDC | **Not started** |
-| 4 | Request form to submit new requests | Partial |
+| 3 | Multiple users via OIDC | Implemented (see README) |
+| 4 | Request form to submit new requests | Mostly met |
 | 5 | MariaDB, DuckDB, PostgreSQL, SQLite, MongoDB | Met |
 | 6 | On-demand and scheduled tasks | Partial |
 | 7 | Low-resource ARM VM | Likely met, unmeasured |
@@ -25,7 +25,7 @@ The execution engine is largely there. The product around it is not.
 | 10 | Per-job before/after hook scripts | Met |
 | 11 | Simple install on a 1-2 GB VPS or container | Mostly met |
 
-Roughly 7 of 11 are met or nearly met. Three are partial or missing (3, 4, 6).
+Roughly 7 of 11 are met or nearly met. Two are partial or missing (3, 6).
 Requirement 3 is also a **security blocker**: the app currently has no authentication at all.
 
 ---
@@ -97,7 +97,9 @@ The product must not be exposed beyond localhost until this is fixed.
 **Effort:** large, about 1-2 weeks including role enforcement on every route, tests and docs.
 It is the highest-priority item.
 
-## 4. Request form to submit new requests — Partial
+## 4. Request form to submit new requests — Mostly met
+
+**Scope (confirmed):** the form is a self-service "run this tool" screen, not a request and approval workflow.
 
 **Evidence**
 - `/run` is a form generated from a tool's parameters. It lets a user pick a tool, fill in values and submit.
@@ -105,15 +107,11 @@ It is the highest-priority item.
 - `POST /api/jobs` is the programmatic equivalent.
 
 **Gaps**
-- The wording "submit **new** requests" suggests a workflow, not just a run button.
-  Such a workflow would have requesters who file a request, an approver who accepts it, then execution.
-  Nothing like that exists: no request or approval state, no approver role, no notification.
-- Without user identity (requirement 3), there is no "who asked".
+- Without user identity (requirement 3), there is no record of who submitted a job.
 - The form is auto-generated and has no field types beyond text, connection and env defaults.
   There is no validation, select lists, descriptions or required/optional flags.
 
-**Clarify with stakeholders:** is the form a self-service "run this tool" screen, or a request and approval queue?
-The first is mostly done. The second is a new feature that depends on requirement 3.
+**Effort to close:** small. Add richer parameter types and validation. `submitted_by` comes with requirement 3.
 
 ## 5. MariaDB, DuckDB, PostgreSQL, SQLite, MongoDB — Met
 
@@ -255,7 +253,7 @@ Add DuckDB memory and thread limits. Consider a build tag that excludes DuckDB f
 1. **Commit the current working tree** in logical commits. (Small)
 2. **Authentication and roles with OIDC**, covering the UI and the API. Add `submitted_by` to jobs. (Large, blocker)
 3. **Recurring schedules** (cron). (Medium)
-4. **Clarify the request-form requirement.** Build request and approval states only if it is a workflow. (Medium, depends on 2)
+4. **Request form polish**: richer parameter types and validation. (Small)
 5. **Container hardening**: non-root, health check, `VOLUME`, compose file. (Small)
 6. **Low-resource hardening**: DuckDB memory and thread limits, a script memory cap, and a 1 GB arm64 test run. (Small to medium)
 7. **Secrets**: encrypt connection passwords at rest. (Small to medium)
@@ -264,6 +262,5 @@ Add DuckDB memory and thread limits. Consider a build tag that excludes DuckDB f
 ## Overall assessment
 
 The technical core is solid. It covers execution (shell, SQL, Lua, JS), five databases, hooks at both levels,
-one-shot scheduling and a small footprint, and the tests pass. The missing pieces are multi-user OIDC, recurring schedules
-and a request workflow, and these are the product-level features. OIDC comes first, because until it exists
+one-shot scheduling, a run form and a small footprint, and the tests pass. The missing pieces are multi-user OIDC and recurring schedules, and these are the product-level features. OIDC comes first, because until it exists
 the application should only be run on a trusted, local network.

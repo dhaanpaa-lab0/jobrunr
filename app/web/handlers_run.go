@@ -12,6 +12,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/log"
+	"nexussds.com/jobrunr/app/auth"
 	"nexussds.com/jobrunr/app/backend"
 	"nexussds.com/jobrunr/app/backend/toolmanager"
 	"nexussds.com/jobrunr/app/queue"
@@ -87,7 +88,7 @@ func runQueue(c *fiber.Ctx) error {
 	if err != nil {
 		return flashError(c, fiber.StatusUnprocessableEntity, err.Error())
 	}
-	job, err := backend.EnqueueTool(tool, formArgs(c), backend.EnqueueOptions{RunAt: runAt, SubmitPassword: c.FormValue("tool_password")})
+	job, err := backend.EnqueueTool(tool, formArgs(c), backend.SubmitOptions(auth.PrincipalOf(c), backend.EnqueueOptions{RunAt: runAt, SubmitPassword: c.FormValue("tool_password")}))
 	switch {
 	case errors.Is(err, backend.ErrToolNotFound):
 		return flashError(c, fiber.StatusNotFound, "tool not found")
@@ -154,7 +155,7 @@ func runImmediate(c *fiber.Ctx) error {
 	if tool == nil {
 		return flashError(c, fiber.StatusNotFound, "tool not found")
 	}
-	if err := tool.CheckSubmitPassword(c.FormValue("tool_password")); err != nil {
+	if err := tool.CheckSubmitPassword(c.FormValue("tool_password")); err != nil && !auth.PrincipalOf(c).BypassesToolPassword() {
 		return flashError(c, fiber.StatusUnauthorized, "Tool password is missing or incorrect")
 	}
 	if tool.DisableImmediate {

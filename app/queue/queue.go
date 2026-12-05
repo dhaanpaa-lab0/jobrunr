@@ -42,6 +42,7 @@ var (
 	bucketOutput    = []byte("output")    // id -> nested bucket (seq -> line)
 	bucketSettings  = []byte("settings")  // key -> value (global settings)
 	bucketScheduled = []byte("scheduled") // runAt unix nanos (8 bytes) + id -> id
+	bucketAuth      = []byte("auth")      // authentication config and sessions (see auth.go)
 
 	ErrNotFound = errors.New("job not found")
 )
@@ -60,6 +61,7 @@ type Job struct {
 	After          []Hook                 `json:"after_hooks,omitempty"`  // event scripts run after the job; never sent to API clients
 	CSV            bool                   `json:"csv,omitempty"`          // save SQL/MongoDB results as CSV
 	CSVFiles       []string               `json:"csv_files,omitempty"`    // saved files (names inside the output folder)
+	SubmittedBy    string                 `json:"submitted_by,omitempty"` // who queued the job (user name, or a credential label)
 	RunAt          *time.Time             `json:"run_at,omitempty"`       // when a scheduled job becomes eligible to run
 	Started        *time.Time             `json:"started,omitempty"`
 	Finished       *time.Time             `json:"finished,omitempty"`
@@ -99,6 +101,8 @@ type Spec struct {
 	Before  []Hook        // event scripts run before the job, in order (a failure fails the job)
 	After   []Hook        // event scripts run after the job, in order, with its status
 	RunAt   time.Time     // zero (or not in the future) = run as soon as a worker is free
+
+	SubmittedBy string // recorded on the job as submitted_by
 }
 
 // NewCmd builds the process for a spec: a script runs as `shell -c script`,
@@ -185,6 +189,10 @@ type Queue struct {
 	mu        sync.Mutex
 	stop      chan struct{}
 	stopOnce  sync.Once
+	secretKey []byte       // encrypts connection passwords at rest
+	keyMu     sync.RWMutex // guards secretKey (Rekey replaces it)
+	keySource string       // KeySourceEnv or KeySourceFile
+	keyPath   string
 	outputDir string        // where CSV results are written ("" = CSV disabled)
 	notify    chan struct{} // closed and replaced whenever a job changes or emits output
 }
@@ -195,13 +203,17 @@ func Open(path string, workers int) (*Queue, error) {
 	if workers < 1 {
 		workers = 1
 	}
+	key, keySource, keyPath, err := loadSecretKey(filepath.Clean(path))
+	if err != nil {
+		return nil, err
+	}
 	db, err := bolt.Open(filepath.Clean(path), 0o600, &bolt.Options{Timeout: 2 * time.Second})
 	if err != nil {
 		return nil, err
 	}
-	q := &Queue{db: db, wake: make(chan struct{}, 1024), notify: make(chan struct{}), stop: make(chan struct{})}
+	q := &Queue{db: db, secretKey: key, keySource: keySource, keyPath: keyPath, wake: make(chan struct{}, 1024), notify: make(chan struct{}), stop: make(chan struct{})}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, b := range [][]byte{bucketJobs, bucketPending, bucketOutput, bucketSettings, bucketConnections, bucketScheduled} {
+		for _, b := range [][]byte{bucketJobs, bucketPending, bucketOutput, bucketSettings, bucketConnections, bucketScheduled, bucketAuth} {
 			if _, err := tx.CreateBucketIfNotExists(b); err != nil {
 				return err
 			}
@@ -209,6 +221,10 @@ func Open(path string, workers int) (*Queue, error) {
 		return nil
 	})
 	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := q.encryptStoredConnections(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -411,7 +427,7 @@ func (q *Queue) Enqueue(tool string, spec Spec, args map[string]interface{}) (*J
 				break
 			}
 		}
-		job = &Job{ID: id, Tool: tool, Command: spec.Command, Shell: spec.Shell, Env: spec.Env, Before: spec.Before, After: spec.After, CSV: spec.CSV, TimeoutSeconds: int(spec.Timeout / time.Second), Args: args, Status: StatusPending, Created: time.Now()}
+		job = &Job{ID: id, Tool: tool, Command: spec.Command, Shell: spec.Shell, Env: spec.Env, Before: spec.Before, After: spec.After, CSV: spec.CSV, TimeoutSeconds: int(spec.Timeout / time.Second), Args: args, Status: StatusPending, Created: time.Now(), SubmittedBy: spec.SubmittedBy}
 		delayed := spec.RunAt.After(job.Created)
 		if delayed {
 			runAt := spec.RunAt
