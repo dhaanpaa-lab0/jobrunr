@@ -1,0 +1,7 @@
+title: "Run Traceroute"
+command: "traceroute {{.serverIP}}"
+tool_parameters:
+  - param_name: "serverIP"
+    param_label: "Server Name"
+    param_options: {}
+  

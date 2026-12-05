@@ -1,0 +1,6 @@
+title: "iPerf"
+command: "iperf3 -c {{.serverIP}}"
+tool_parameters:
+  - param_name: "serverIP"
+    param_label: "Server Name"
+    param_options: {}

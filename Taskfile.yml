@@ -1,0 +1,123 @@
+# https://taskfile.dev
+version: '3'
+
+vars:
+  APP: jobrunr
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+
+  clean:
+    desc: Remove the deploy directory
+    cmds:
+      - rm -rfv ./deploy
+
+  build-common:
+    desc: Build the web UI and stage tools into deploy
+    deps: [clean]
+    cmds:
+      - mkdir -p deploy
+      - cd ./web && npm run build
+      - cp -Rv ./tools ./deploy
+
+  build-arm-macos:
+    desc: Build darwin/arm64 binary
+    cmds:
+      - task: build-common
+      - GOOS=darwin GOARCH=arm64 go build -o ./deploy/{{.APP}}-darwin-arm64
+
+  build-arm-linux:
+    desc: Build linux/arm64 binary
+    cmds:
+      - task: build-common
+      - GOOS=linux GOARCH=arm64 go build -o ./deploy/{{.APP}}-linux-arm64
+
+  build-amd64-linux:
+    desc: Build linux/amd64 binary
+    cmds:
+      - task: build-common
+      - GOOS=linux GOARCH=amd64 go build -o ./deploy/{{.APP}}-linux-amd64
+
+  build-all:
+    desc: Build all platform binaries
+    cmds:
+      - task: build-amd64-linux
+      - task: build-arm-linux
+      - task: build-arm-macos
+
+  package:
+    desc: Build all binaries and package per-platform directories
+    cmds:
+      - task: build-all
+      - |
+        cd ./deploy
+        mkdir -pv linux/amd64 linux/arm64 darwin/arm64
+        cp -v {{.APP}}-darwin-arm64 ./darwin/arm64/{{.APP}}
+        cp -v {{.APP}}-linux-amd64 ./linux/amd64/{{.APP}}
+        cp -v {{.APP}}-linux-arm64 ./linux/arm64/{{.APP}}
+        cp -Rv ./tools ./darwin/arm64
+        cp -Rv ./tools ./linux/arm64
+        cp -Rv ./tools ./linux/amd64
+
+  docker-build:
+    desc: Build the Docker image
+    cmds:
+      - docker build -t {{.APP}}:latest .
+
+  docker-build-multi:
+    desc: Build multi-arch Docker image (loaded locally)
+    cmds:
+      - docker buildx create --name {{.APP}}-builder --use || true
+      - docker buildx inspect --bootstrap
+      - docker buildx build --platform linux/amd64,linux/arm64 -t {{.APP}}:latest --load .
+
+  docker-build-push:
+    desc: "Build and push multi-arch image: task docker-build-push TAG=registry/user/jobrunr:latest"
+    requires:
+      vars: [TAG]
+    cmds:
+      - docker buildx create --name {{.APP}}-builder --use || true
+      - docker buildx inspect --bootstrap
+      - docker buildx build --platform linux/amd64,linux/arm64 -t {{.TAG}} --push .
+
+  dev-install:
+    desc: Install web dependencies if missing
+    dir: web
+    status:
+      - test -d node_modules
+    cmds:
+      - npm install
+
+  dev-web:
+    desc: Run the Vite dev server (hot reload UI)
+    dir: web
+    deps: [dev-install]
+    cmds:
+      - npm run dev
+
+  dev-dist:
+    desc: Build the web UI once if web/dist is missing (required by go:embed)
+    dir: web
+    deps: [dev-install]
+    status:
+      - test -f dist/index.html
+    cmds:
+      - npm run build
+
+  dev-api:
+    desc: Build and run the Go backend for the current OS (uses air if installed)
+    deps: [dev-dist]
+    cmds:
+      - |
+        if command -v air >/dev/null 2>&1; then
+          air
+        else
+          go run .
+        fi
+
+  dev:
+    desc: Build and run everything in dev mode on the current OS (backend + web UI)
+    deps: [dev-api, dev-web]
