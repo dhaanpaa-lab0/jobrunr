@@ -597,6 +597,18 @@ database. There are three types:
 | **Shared static passwords** | One password per role (admin, operator, optional viewer), stored as bcrypt hashes. Users sign in with just the password. |
 | **OpenID Connect** | Single sign-on with the authorization-code flow and PKCE (S256), state and nonce checks. |
 
+What each type accepts:
+
+| Type | Web UI | API (`Authorization` header) | Roles come from |
+|---|---|---|---|
+| **None** | open | open | everyone is `admin` |
+| **Static passwords** | password form at `/login` (session cookie) | `Basic` with the role's password (user name ignored) | which password was used |
+| **OpenID Connect** | single sign-on redirect (session cookie) | `Bearer` JWT from the provider | the configured role claim |
+
+Bearer tokens are refused unless OIDC is on, and Basic passwords unless static mode is on. A tool's own submission
+password (`X-Tool-Password`) lets a caller without a login submit that one tool (not needed in `none` mode). Switch types on the **Authentication** page, or
+seed one with `JOBRUNR_AUTH_MODE` on first start (see *Bootstrap and recovery*).
+
 Roles (each includes the ones below it):
 
 | Role | Can |
@@ -637,7 +649,59 @@ Behind a reverse proxy set `JOBRUNR_PUBLIC_URL` (e.g. `https://jobs.example.com`
 the origin check use the public address. If you lock yourself out, stop the server and run
 `jobrunr auth reset`, which turns authentication off.
 
-The OIDC client secret is stored in the database file (it must be sent to the provider), so protect `data/`.
+Provider walkthroughs: [authentik](docs/AUTHENTIK_SETUP.md), [Dex](docs/DEX_SETUP.md). Submitting jobs from
+scripts and CI is described in [docs/JOB_SUBMIT_API.md](docs/JOB_SUBMIT_API.md).
+
+## Security
+
+Job Runner executes commands, scripts and SQL on the host, so treat access to it like shell access.
+
+**Before exposing it**
+
+- Authentication is **off by default** and everyone is then an administrator. Turn on static passwords or OpenID Connect
+  (see above) before the server is reachable by anyone you do not fully trust.
+- Serve it over HTTPS (a reverse proxy is fine) and set `JOBRUNR_PUBLIC_URL`, so cookies are marked `Secure` and redirect
+  and origin checks use the public address.
+- Run it as an unprivileged user. Tools run with that user's permissions; use the least-privileged database accounts for
+  stored connections.
+- Only `admin` can create or edit tools, connections, hooks, settings and authentication, which is the same as being
+  able to run arbitrary commands. Give `operator` only to people who may run the existing tools, and `viewer` to
+  those who just need to read history and output.
+- Any route that has no explicit access rule requires `admin` (the access table fails closed).
+
+**Secrets and where they live**
+
+| Secret | Stored as |
+|---|---|
+| Static login passwords, tool submission passwords | bcrypt hashes |
+| Stored connection passwords | AES-256-GCM encrypted; the key is outside the database (see *Connection password encryption*) |
+| OIDC client secret | Plain text in the database (it must be sent to the provider) |
+| Sessions | Server-side, random token in an `HttpOnly`, `SameSite=Lax` cookie, 12 hours |
+
+- The database and the key file are created with mode `0600`. Anyone who can read the data folder can read the
+  OIDC client secret, and with the key file also the connection passwords, so keep both out of backups that are less
+  protected than the server, and back the key up separately from the database.
+- Passwords are never shown again in the UI or returned by the API; connections only report whether one is set.
+- `.env` and `jobrunr.*` config files may hold secrets and are git-ignored; the key file (`*.db.key`) is too.
+- Rotate the connection key from the Connections page (*Generate new key*), and change the OIDC client secret at the
+  provider if you suspect the database was copied.
+
+**Request protection**
+
+- State-changing requests made with a session need the session's CSRF token and a matching `Origin`.
+- Failed logins are throttled per address.
+- OIDC uses the authorization-code flow with PKCE, state and nonce; tokens used for the API are checked for issuer,
+  signature, expiry and audience.
+- Every job records who submitted it (`submitted_by`).
+
+**Writing safe tools**
+
+- Quote parameters you put into commands and queries: `{{.p | sh}}` in shell commands, `{{.p | sqlq}}` (values) and
+  `{{.p | sqlid}}` (identifiers) in SQL, `jsonq` in MongoDB pipelines.
+- Protect sensitive tools with a submission password, and prefer connection parameters (`param_type: connection`) over
+  typing credentials into a job.
+
+If you lock yourself out, stop the server and run `jobrunr auth reset`, which turns authentication off.
 
 ## Queued jobs
 
