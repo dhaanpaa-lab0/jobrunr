@@ -43,19 +43,31 @@ func toolFromForm(c *fiber.Ctx) toolmanager.Tool {
 		Timeout:          c.FormValue("timeout"),
 		DisableImmediate: c.FormValue("disable_immediate") == "1",
 	}
+	// A script file replaces the text of the multi-line modes.
+	file := strings.TrimSpace(c.FormValue("file"))
+	text := func(field, ref *string, name string) {
+		if file != "" {
+			*ref = file
+		} else {
+			*field = c.FormValue(name)
+		}
+	}
 	switch c.FormValue("mode") {
 	case "sql":
-		t.SQL = c.FormValue("sql")
+		text(&t.SQL, &t.SQLFile, "sql")
 		t.CSV = c.FormValue("csv") == "1"
 		t.Connection = c.FormValue("connection")
+	case "js":
+		text(&t.JS, &t.JSFile, "js")
 	case "lua":
-		t.Lua = c.FormValue("lua")
+		text(&t.Lua, &t.LuaFile, "lua")
 	case "script":
-		t.Script = c.FormValue("script")
+		text(&t.Script, &t.ScriptFile, "script")
 		t.Shell = c.FormValue("shell")
 	default:
 		t.Command = c.FormValue("command")
 	}
+	t.Before, t.After = eventFromForm(c, "before"), eventFromForm(c, "after")
 	post := c.Request().PostArgs()
 	names, labels, options := post.PeekMulti("param_name"), post.PeekMulti("param_label"), post.PeekMulti("param_options")
 	types, drivers := post.PeekMulti("param_type"), post.PeekMulti("param_driver")
@@ -149,4 +161,16 @@ func withConnections(f ToolForm) ToolForm {
 		}
 	}
 	return f
+}
+
+// eventFromForm reads an event script editor (fields <name>_lang, _script and
+// _file). A script file replaces the text.
+func eventFromForm(c *fiber.Ctx, name string) toolmanager.EventScript {
+	e := toolmanager.EventScript{Lang: c.FormValue(name + "_lang")}
+	if file := strings.TrimSpace(c.FormValue(name + "_file")); file != "" {
+		e.File = file
+	} else {
+		e.Script = c.FormValue(name + "_script")
+	}
+	return e
 }

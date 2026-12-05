@@ -20,6 +20,7 @@ import (
 	"github.com/gofiber/fiber/v2/log"
 	bolt "go.etcd.io/bbolt"
 	"golang.org/x/crypto/bcrypt"
+	"nexussds.com/jobrunr/app/jsrun"
 	"nexussds.com/jobrunr/app/luarun"
 	"nexussds.com/jobrunr/app/sqlrun"
 )
@@ -55,16 +56,18 @@ type Job struct {
 	Args           map[string]interface{} `json:"args"`
 	Status         string                 `json:"status"`
 	Created        time.Time              `json:"created"`
-	CSV            bool                   `json:"csv,omitempty"`       // save SQL/MongoDB results as CSV
-	CSVFiles       []string               `json:"csv_files,omitempty"` // saved files (names inside the output folder)
-	RunAt          *time.Time             `json:"run_at,omitempty"`    // when a scheduled job becomes eligible to run
+	Before         []Hook                 `json:"before_hooks,omitempty"` // event scripts run before the job; never sent to API clients
+	After          []Hook                 `json:"after_hooks,omitempty"`  // event scripts run after the job; never sent to API clients
+	CSV            bool                   `json:"csv,omitempty"`          // save SQL/MongoDB results as CSV
+	CSVFiles       []string               `json:"csv_files,omitempty"`    // saved files (names inside the output folder)
+	RunAt          *time.Time             `json:"run_at,omitempty"`       // when a scheduled job becomes eligible to run
 	Started        *time.Time             `json:"started,omitempty"`
 	Finished       *time.Time             `json:"finished,omitempty"`
 }
 
 // Public returns a copy that is safe to send to API clients (no environment).
 func (j Job) Public() Job {
-	j.Env = nil
+	j.Env, j.Before, j.After = nil, nil, nil
 	return j
 }
 
@@ -93,6 +96,8 @@ type Spec struct {
 	Env     []string
 	Timeout time.Duration // 0 = no limit
 	CSV     bool          // SQL/MongoDB jobs: also save results as CSV files in the output folder
+	Before  []Hook        // event scripts run before the job, in order (a failure fails the job)
+	After   []Hook        // event scripts run after the job, in order, with its status
 	RunAt   time.Time     // zero (or not in the future) = run as soon as a worker is free
 }
 
@@ -140,10 +145,25 @@ func ExecLua(ctx context.Context, script string, env []string, emit func(string)
 	if err != nil {
 		return err
 	}
+	in.Env = env
 	return luarun.Run(ctx, script, in, emit)
 }
 
-// ExecInProcess runs jobs that are not processes (SQL, Lua). ok is false when
+// ShellJS marks a job whose Command is a JavaScript run in-process (see
+// jsrun); its parameters and globals travel in Env (jsrun.EncodeInput).
+const ShellJS = "@js"
+
+// ExecJS runs a JavaScript, emitting its output line by line.
+func ExecJS(ctx context.Context, script string, env []string, emit func(string)) error {
+	in, err := jsrun.DecodeInput(env)
+	if err != nil {
+		return err
+	}
+	in.Env = env
+	return jsrun.Run(ctx, script, in, emit)
+}
+
+// ExecInProcess runs jobs that are not processes (SQL, Lua, JavaScript). ok is false when
 // shell names neither.
 func ExecInProcess(ctx context.Context, shell, script string, env []string, emit func(string)) (err error, ok bool) {
 	switch shell {
@@ -151,6 +171,8 @@ func ExecInProcess(ctx context.Context, shell, script string, env []string, emit
 		return ExecSQL(ctx, script, env, emit), true
 	case ShellLua:
 		return ExecLua(ctx, script, env, emit), true
+	case ShellJS:
+		return ExecJS(ctx, script, env, emit), true
 	}
 	return nil, false
 }
@@ -389,7 +411,7 @@ func (q *Queue) Enqueue(tool string, spec Spec, args map[string]interface{}) (*J
 				break
 			}
 		}
-		job = &Job{ID: id, Tool: tool, Command: spec.Command, Shell: spec.Shell, Env: spec.Env, CSV: spec.CSV, TimeoutSeconds: int(spec.Timeout / time.Second), Args: args, Status: StatusPending, Created: time.Now()}
+		job = &Job{ID: id, Tool: tool, Command: spec.Command, Shell: spec.Shell, Env: spec.Env, Before: spec.Before, After: spec.After, CSV: spec.CSV, TimeoutSeconds: int(spec.Timeout / time.Second), Args: args, Status: StatusPending, Created: time.Now()}
 		delayed := spec.RunAt.After(job.Created)
 		if delayed {
 			runAt := spec.RunAt
@@ -627,9 +649,24 @@ func (q *Queue) run(id string) {
 	now := time.Now()
 	q.update(id, func(j *Job) { j.Status, j.Started = StatusRunning, &now })
 
+	timeout := time.Duration(job.TimeoutSeconds) * time.Second
+	hookEvent := func(name, status string) HookEvent {
+		return HookEvent{Name: name, ToolName: job.Tool, JobID: id, JobStatus: status}
+	}
 	finish := func(status string) {
+		// The after script sees the final status; its own failure is reported but
+		// does not change the job's result. It runs before the status flips so
+		// its output is complete by the time the job shows as finished.
+		// RunHookSteps reports each failure in the output itself.
+		_ = RunHookSteps(job.After, hookEvent("after", status), timeout, func(l string) { q.addLine(id, l) })
 		end := time.Now()
 		q.update(id, func(j *Job) { j.Status, j.Finished = status, &end })
+	}
+
+	if err := RunHookSteps(job.Before, hookEvent("before", ""), timeout, func(l string) { q.addLine(id, l) }); err != nil {
+		q.addLine(id, "Error: "+err.Error())
+		finish(StatusFailed)
+		return
 	}
 
 	ctx, cancel := context.Background(), context.CancelFunc(func() {})

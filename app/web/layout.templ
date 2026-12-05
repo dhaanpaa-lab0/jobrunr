@@ -60,6 +60,9 @@ templ navbar(active string) {
 						<a class={ "nav-link", templ.KV("active", active == "tools") } href="/tools">Tool Files</a>
 					</li>
 					<li class="nav-item">
+						<a class={ "nav-link", templ.KV("active", active == "hooks") } href="/hooks">Global Hooks</a>
+					</li>
+					<li class="nav-item">
 						<a class={ "nav-link", templ.KV("active", active == "files") } href="/files">Output Files</a>
 					</li>
 				</ul>

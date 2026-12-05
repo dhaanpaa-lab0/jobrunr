@@ -2,7 +2,6 @@ package sqlrun
 
 import (
 	"context"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -32,7 +31,8 @@ func runDuck(t *testing.T, c Conn, script string) (string, error) {
 }
 
 func TestRunDuckDBFile(t *testing.T) {
-	c := Conn{Driver: DriverDuckDB, Database: filepath.Join(t.TempDir(), "t.duckdb")}
+	DataDir = t.TempDir()
+	c := Conn{Driver: DriverDuckDB, Database: "t.duckdb"}
 	out, err := runDuck(t, c, `CREATE TABLE t(id INTEGER, name VARCHAR);
 INSERT INTO t VALUES (1, 'a;b'), (2, NULL);
 SELECT * FROM t ORDER BY id;`)

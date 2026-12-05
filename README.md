@@ -138,7 +138,7 @@ tool_parameters:
 `param_type: connection` renders the parameter as a dropdown of the stored
 connections (see **Connections**) instead of a text field; the value is the
 connection name, so use it as `connection: "{{.db}}"` in a SQL tool. Add
-`param_driver: postgres` (or `mariadb`, `mongodb`, `duckdb`) to list only that
+`param_driver: postgres` (or `mariadb`, `mongodb`, `duckdb`, `sqlite`) to list only that
 type. The tool editor has a *DB connection* type for parameters.
 
 ```yaml
@@ -217,6 +217,39 @@ tool_parameters:
 Only run Job Runner where you trust its users: it executes the configured
 commands on the host with the privileges of the server process.
 
+## Scripts in external files
+
+Any multi-line script can live in its own file instead of inline YAML, which gives
+you syntax highlighting and normal editing for `.sh`, `.sql`, `.lua` and `.js`
+files. Use the file field that matches the type:
+
+| Inline field | File field   |
+|--------------|--------------|
+| `script`     | `script_file` |
+| `sql`        | `sql_file`    |
+| `lua`        | `lua_file`    |
+| `js`         | `js_file`     |
+
+```yaml
+title: Nightly backup
+script_file: scripts/backup.sh   # relative to the tools folder
+shell: bash
+```
+
+- The path is relative to `./tools` (subfolders are fine). Absolute paths, `..`,
+  symlinks leading outside the folder and `*.tool.yaml` files are refused. Files
+  are limited to 1 MB.
+- The file is **re-read every time the tool runs**, so edits take effect
+  immediately. Templates (`{{.param}}`) in `script` and `sql` files work exactly
+  as inline.
+- Use the inline field **or** its file, never both, and only one script type per
+  tool. Syntax (Lua/JS) is checked when the tool is saved; if the file later
+  disappears or breaks, running the tool fails with a message naming the file.
+- In the tool editor, enter the path in **Script file**; the text box is then
+  ignored and the saved definition keeps only the reference. The API returns the
+  file's content alongside `*_file`, and accepts that shape back unchanged.
+- See `tools/lua_external.tool.yaml`.
+
 ## Lua tools
 
 A tool can be a [Lua](https://www.lua.org) script (Lua 5.1, via the pure-Go
@@ -250,13 +283,182 @@ tool_parameters:
 - The script is **not** a template: parameters arrive as data, never as code, so
   they cannot inject anything (no `{{...}}` or quoting needed). Syntax errors are
   rejected when the tool is saved.
+- `json.encode(value [, indent])` and `json.decode(text)`: a table with keys
+  `1..n` is an array, any other table an object, and an empty table is `[]`.
+  `json.null` is JSON null (decoded `null` becomes `json.null`, and it encodes
+  back to `null`). `json.decode` raises on bad input; wrap it in `pcall`.
+- Files and databases: `fs.*` and `db.*`, described under
+  [Files and databases in scripts](#files-and-databases-in-scripts).
 - Sandboxed: no `io`, no `os.execute`, no `require`/`dofile`/`load`, no network. Use
   a `script` tool when you need to run programs.
 - `timeout` stops a running script (including `while true do end`);
   `disable_immediate` works as for other tools. `command`, `script`, `sql` and
   `lua` are mutually exclusive.
 
-## SQL tools (PostgreSQL, MariaDB, MongoDB and DuckDB)
+## JavaScript tools
+
+A tool can be a JavaScript script (ES2015+, via the pure-Go
+[goja](https://github.com/dop251/goja)) that runs inside Job Runner, with no shell
+or Node.js needed. Use a `js:` field (or the **JavaScript** type in the tool
+editor); see `tools/js_files.tool.yaml`.
+
+```yaml
+title: Append to a file
+js: |-
+  fs.appendFile("notes/" + args.name + ".txt", args.text + "\n");
+  console.log(fs.readFile("notes/" + args.name + ".txt"));
+tool_parameters:
+  - {param_name: name, param_label: File name}
+  - {param_name: text, param_label: Text}
+```
+
+- `args.<param>` (strings) and `global.<KEY>` work like in Lua tools; the script is
+  not a template, so parameters can never inject code.
+- Output: `console.log(...)` / `print(...)` (objects print as JSON). Helpers:
+  `sleep(seconds)`, `env("NAME")`.
+- **File access is limited to the `./storage` folder** (created at startup).
+  Paths are relative to it; `..`, absolute paths and symlinks pointing outside
+  are refused. `fs.readFile(p)` (max 32 MB), `fs.writeFile(p, data)` (creates
+  parent folders), `fs.appendFile(p, data)`, `fs.exists(p)`,
+  `fs.stat(p)` (`{name, size, isDir, modified}`), `fs.list([dir])` (folders end
+  in `/`), `fs.mkdir(p)` and `fs.remove(p)` (file or folder). Failures throw.
+  `db.query` / `db.exec` reach the stored SQLite and DuckDB connections (see
+  below).
+- No `require`, `process` or process execution; the network only through `http`
+  (see below). `timeout` stops a
+  runaway script. `command`, `script`, `sql`, `lua` and `js` are mutually exclusive.
+
+## Files and databases in scripts
+
+Lua and JavaScript tools get two extra objects, both sandboxed.
+
+**`fs` (files):** reads and writes only inside `./storage`. Paths are relative to
+it; `..`, absolute paths and symlinks pointing outside are refused. Functions
+(identical in Lua and JS; errors raise/throw): `fs.readFile(p)` (max 32 MB),
+`fs.writeFile(p, data)` (creates parent folders), `fs.appendFile(p, data)`,
+`fs.exists(p)`, `fs.stat(p)` (`name`, `size`, `isDir`, `modified`),
+`fs.list([dir])` (folders end in `/`), `fs.mkdir(p)`, `fs.remove(p)`.
+
+**`db` (SQLite and DuckDB):** use the SQLite and DuckDB connections defined on the
+**Connections** page, by name.
+
+```lua
+db.exec("scratch", "INSERT INTO t VALUES (?, ?)", {1, "x"})      -- rows affected
+local rows = db.query("scratch", "SELECT * FROM t WHERE id > ?", {0})
+for _, r in ipairs(rows) do print(r.id, r.name) end
+```
+
+```js
+db.exec("scratch", "INSERT INTO t VALUES (?, ?)", [1, "x"]);     // rows affected
+const rows = db.query("scratch", "SELECT * FROM t WHERE id > ?", [0]);
+rows.forEach(r => console.log(r.id, r.name));
+```
+
+- `db.query(conn, sql [, params])` returns an array of row objects (it also runs
+  `INSERT ... RETURNING`); `db.exec(conn, sql [, params])` runs INSERT, UPDATE,
+  DELETE and DDL and returns the number of rows affected. Pass values as `?`
+  parameters, never by building the SQL string. In Lua, a NULL column is absent
+  from its row table, and `json.null` passes a NULL parameter (a trailing `nil`
+  would be dropped from the array); in JS, NULL is `null`.
+- Only `sqlite` and `duckdb` connections are available to scripts; an unknown
+  name raises an error listing the available ones. A script cannot choose a
+  file: the connection decides.
+- **Database files live in `./data`.** For SQLite and DuckDB connections (also
+  in SQL tools) the Database field is a file name such as `scratch.db` or
+  `sub/app.duckdb`, resolved inside `./data`, or `:memory:`. Absolute paths, `..`
+  and symlinks leaving the folder are rejected. Existing DuckDB connections that
+  used an absolute path must be edited to a file name (and the file moved into
+  `./data`).
+- SQLite is pure Go (no CGO). `limit`: a query returns at most 100,000 rows.
+
+## HTTP, JSON and the environment in scripts
+
+Lua and JavaScript scripts (tools and event scripts) can call web services. Only
+`http://` and `https://` URLs work; requests time out after 30 s (or the job's
+timeout, if shorter) and responses are capped at 8 MB.
+
+- `http.get(url [, opts])` and `http.post(url, body [, opts])`. `opts` is
+  `{headers = {...}, timeout = seconds}` (Lua) / `{headers: {...}, timeout: seconds}`
+  (JS). A string `body` is sent as-is; a table/object is sent as JSON
+  (`Content-Type: application/json` unless you set one).
+- The result has `status`, `ok` (2xx), `body`, `headers` (lower-case names) and
+  `json()`, which decodes the body. A 404 or 500 is not an error: check `ok`.
+  Network failures raise (Lua: use `pcall`) / throw (JS: `try`/`catch`).
+- JSON: Lua has `json.encode(v)` / `json.decode(s)`; JS has the built-in `JSON`.
+- `env("NAME")` reads one server environment variable and `environ()` returns all
+  of them as a table/object; `global.<KEY>` holds the global settings.
+
+```lua
+local r = http.post("https://example.com/hook", {tool = "backup", ok = true},
+                    {headers = {Authorization = "Bearer " .. env("HOOK_TOKEN")}})
+if not r.ok then error("webhook returned " .. r.status) end
+print(r.json().id)
+```
+
+## Before and after scripts
+
+Any tool can run a script before and after its own script, in `bash`, `js` or
+`lua` (the **Before script** / **After script** sections of the tool editor):
+
+```yaml
+before:
+  lang: lua
+  script: |
+    print("starting " .. tool_name .. " as job " .. job_id)
+after:
+  lang: js
+  file: scripts/notify.js   # or inline `script:`; relative to the tools folder
+```
+
+| Available in the script          | bash                | Lua / JavaScript          |
+|----------------------------------|---------------------|---------------------------|
+| `event` (`before` or `after`)    | `$event`            | `event`                   |
+| tool name (the tool's ID)        | `$tool_name`        | `tool_name`               |
+| job id (`immediate-...` for an immediate run) | `$job_id` | `job_id`            |
+| job status: `complete` / `failed` (**after only**; empty before) | `$job_status` | `job_status` |
+| the job's parameters             | `$name`             | `args.name`               |
+| global settings                  | `$GLOBAL_<KEY>`     | `global.<KEY>`            |
+| environment variables            | `$NAME`             | `env("NAME")`, `environ()` |
+
+Lua and JS event scripts also get `json`/`JSON`, `http`, `fs` and `db`. Details:
+
+- Output is added to the job's output, each line marked `[before]` or `[after]`.
+- If the before script fails, the tool does **not** run and the job fails.
+- The after script always runs once the tool has run (or the before script
+  failed), so it can report failures. If it fails, the error is added to the
+  output but the job keeps its status.
+- Each script gets the tool's `timeout` on its own. The scripts run in the same
+  worker as the job and are not shown in the job API (`env` and hooks stay private).
+
+### Global before and after scripts
+
+To run a script around **every** tool (audit logging, notifications, ...), use the
+**Global Hooks** page (`/hooks`), or create `global_hooks.yaml` in the tools folder
+by hand. It has the same `before:` / `after:`
+fields as a tool (`lang`, `script` or `file`) and the scripts get the same
+variables:
+
+```yaml
+before:
+  lang: bash
+  script: echo "starting $tool_name ($job_id)" >> /var/log/jobrunr-audit.log
+after:
+  lang: js
+  file: scripts/notify.js
+```
+
+Order: global before, tool before, the tool, tool after, global after; output is
+marked `[global before]` / `[global after]`. A failing global before script fails
+the job without running the tool, and a failing after script is reported without
+changing the job's status. A broken `global_hooks.yaml` (or script file) makes
+new jobs fail with the reason instead of running without the scripts. The file
+is read each time a job is queued, so edits apply immediately (jobs already
+queued keep the scripts they were queued with). It can also be managed through
+the API: `GET /api/global_hooks` and `PUT /api/global_hooks` with
+`{"before": {"lang": "lua", "script": "..."}, "after": {...}}` (an empty script
+removes it).
+
+## SQL tools (PostgreSQL, MariaDB, MongoDB, SQLite and DuckDB)
 
 A tool can run a PostgreSQL- or MariaDB-compatible SQL script (no `psql` or
 `mariadb` client needed) against a stored connection. Queries (`SELECT`,
@@ -278,11 +480,12 @@ print their result (`INSERT 0 1` on PostgreSQL, `OK, 1 row affected` on MariaDB)
    MariaDB). The database must have a matching role/user, e.g. MariaDB:
    `CREATE USER 'me'@'localhost' IDENTIFIED VIA unix_socket;`. This only works
    on the same machine as the server.
-   **DuckDB** is embedded (no server): choose type *DuckDB* and set Database to
-   a file path (created if missing) or `:memory:`; host, user, password and SSL
+   **DuckDB** and **SQLite** are embedded (no server): choose the type and set
+   Database to a file name inside `./data` (created if missing, e.g. `app.db`) or
+   `:memory:`; host, user, password and SSL
    do not apply. Statements run in order on one connection and are split on `;`
    (standard SQL quoting). Only one process can open a DuckDB file read-write at
-   a time. The DuckDB driver needs CGO, so build with `CGO_ENABLED=1` and a C
+   a time. The DuckDB driver (not SQLite, which is pure Go) needs CGO, so build with `CGO_ENABLED=1` and a C
    toolchain (the Docker image is Debian-based for this reason; the linux
    cross-compile tasks must run on a matching host or in Docker).
 2. Create a tool with the **SQL** type (or a `sql:` field in the YAML):
@@ -425,7 +628,7 @@ Events stream output.
 | `/run` | Pick a tool, fill in parameters, **Execute** (queue) or **Execute Immediate** |
 | `/jobs/:id` | A job's details and live/replayed output (`/jobs/:id/stream` is the SSE feed) |
 | `/settings` | Global settings (inline edit) |
-| `/connections` | Stored PostgreSQL/MariaDB/MongoDB/DuckDB connections for SQL tools |
+| `/connections` | Stored PostgreSQL/MariaDB/MongoDB/SQLite/DuckDB connections for SQL tools |
 | `/tools`, `/tools/new`, `/tools/:name/edit` | Tool file editor (command or multi-line script) |
 | `/files` | Output folder file manager (list, download, delete) |
 
@@ -490,6 +693,10 @@ cmd/                        cobra CLI: serve (default), config; flags bound to v
 app/web/                    HTML UI: *.templ templates, handlers, SSE, static/ assets (embedded)
 app/backend/                JSON API, tool manager (tool files, rendering)
 app/luarun/                 Embedded Lua interpreter for lua tools
+app/jsrun/                  Embedded JavaScript interpreter for js tools
+app/httpx/                  HTTP client behind the http object of Lua and JS scripts
+app/storefs/                Sandboxed ./storage file access shared by Lua and JS
+app/scriptdb/               SQLite/DuckDB access for Lua and JS scripts
 app/queue/                  BoltDB-backed job queue, worker, settings, watch
 app/config/                 viper configuration (flags, env, .env, config file)
 app/persistence/            Special folders (data, tools, ...)

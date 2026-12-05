@@ -163,8 +163,9 @@ func toolFormHeading(f ToolForm) string {
 func toolFormInit(f ToolForm) string {
 	b, err := json.Marshal(struct {
 		Mode   string      `json:"mode"`
+		File   string      `json:"file"`
 		Params []ParamForm `json:"params"`
-	}{f.Mode, f.Params})
+	}{f.Mode, f.File, f.Params})
 	if err != nil {
 		return "{}"
 	}
@@ -177,12 +178,28 @@ func formFromToolFile(tf toolmanager.ToolFile) ToolForm {
 		Name: tf.Name, Title: tf.Title, Command: tf.Command, Script: tf.Script,
 		Shell: tf.Shell, Timeout: tf.Timeout, DisableImmediate: tf.DisableImmediate, SubmitProtected: tf.SubmitProtected(), CSV: tf.CSV, Mode: "command", Params: []ParamForm{},
 	}
-	if strings.TrimSpace(tf.Lua) != "" {
-		f.Mode, f.Lua = "lua", tf.Lua
-	} else if strings.TrimSpace(tf.SQL) != "" {
-		f.Mode, f.SQL, f.Connection = "sql", tf.SQL, tf.Connection
-	} else if strings.TrimSpace(tf.Script) != "" {
-		f.Mode = "script"
+	has := func(text, file string) bool { return strings.TrimSpace(text) != "" || strings.TrimSpace(file) != "" }
+	switch {
+	case has(tf.JS, tf.JSFile):
+		f.Mode, f.JS, f.File = "js", tf.JS, tf.JSFile
+	case has(tf.Lua, tf.LuaFile):
+		f.Mode, f.Lua, f.File = "lua", tf.Lua, tf.LuaFile
+	case has(tf.SQL, tf.SQLFile):
+		f.Mode, f.SQL, f.File, f.Connection = "sql", tf.SQL, tf.SQLFile, tf.Connection
+	case has(tf.Script, tf.ScriptFile):
+		f.Mode, f.File = "script", tf.ScriptFile
+	}
+	if f.File != "" {
+		// The text lives in the file; the editor shows only the reference.
+		f.JS, f.Lua, f.SQL, f.Script = "", "", "", ""
+	} else if f.Mode == "script" {
+		f.Script = tf.Script
+	}
+	f.Before, f.After = tf.Before, tf.After
+	for _, e := range []*toolmanager.EventScript{&f.Before, &f.After} {
+		if e.File != "" {
+			e.Script = "" // the text lives in the file
+		}
 	}
 	for _, p := range tf.ToolParameters {
 		var lines []string
@@ -241,7 +258,7 @@ func connectionsFor(conns []queue.Connection, driver string) []queue.Connection 
 }
 
 func connAddress(c queue.Connection) string {
-	if c.Driver == "duckdb" {
+	if c.Driver == "duckdb" || c.Driver == "sqlite" {
 		return "(embedded)"
 	}
 	port := c.Port
@@ -258,7 +275,7 @@ func connAddress(c queue.Connection) string {
 }
 
 func connUser(c queue.Connection) string {
-	if c.Driver == "duckdb" {
+	if c.Driver == "duckdb" || c.Driver == "sqlite" {
 		return ""
 	}
 	if c.OSAuth {
@@ -275,6 +292,8 @@ func driverLabel(d string) string {
 		return "MongoDB"
 	case "duckdb":
 		return "DuckDB"
+	case "sqlite":
+		return "SQLite"
 	}
 	return "PostgreSQL"
 }

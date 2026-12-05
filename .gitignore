@@ -326,3 +326,6 @@ jobrunr.toml
 
 # CSV results of SQL/MongoDB jobs (created at runtime)
 output/
+
+# Storage for user exit scripts as well as tool/job scripts
+storage/

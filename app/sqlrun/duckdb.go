@@ -5,13 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	_ "github.com/marcboeker/go-duckdb/v2" // registers the "duckdb" database/sql driver (CGO)
 )
-
-// duckMemory is the Database value that selects a private in-memory database.
-const duckMemory = ":memory:"
 
 // duckEnv exports a DuckDB connection. Only the database file path applies.
 func (c Conn) duckEnv() []string {
@@ -36,17 +34,23 @@ func duckFromEnv(env []string) (Conn, bool) {
 // connection (so temporary tables and SET carry over), stopping at the first
 // error. Row-returning statements print as tables; others print "OK".
 func runDuckDB(ctx context.Context, c Conn, script string, emit func(string)) error {
-	if strings.TrimSpace(c.Database) == "" {
-		return errors.New("invalid connection: DuckDB database path is empty (use a file path or " + duckMemory + ")")
+	return runEmbedded(ctx, "duckdb", "DuckDB", c, script, emit)
+}
+
+// runEmbedded runs a script against a SQLite or DuckDB file in DataDir.
+func runEmbedded(ctx context.Context, driver, label string, c Conn, script string, emit func(string)) error {
+	file, err := DataPath(c.Database)
+	if err != nil {
+		return fmt.Errorf("invalid connection: %w", err)
 	}
-	db, err := sql.Open("duckdb", c.Database)
+	db, err := sql.Open(driver, file)
 	if err != nil {
 		return fmt.Errorf("invalid connection: %w", err)
 	}
 	defer db.Close()
 	conn, err := db.Conn(ctx)
 	if err != nil {
-		return fmt.Errorf("cannot open DuckDB database %s: %w", c.Database, err)
+		return fmt.Errorf("cannot open %s database %s: %w", label, c.Database, err)
 	}
 	defer conn.Close()
 
@@ -62,10 +66,14 @@ func runDuckDB(ctx context.Context, c Conn, script string, emit func(string)) er
 	return nil
 }
 
+var returningRe = regexp.MustCompile(`(?i)\breturning\b`)
+
 // duckReturnsRows guesses from the first keyword whether a statement produces
 // a result set (and so must be queried rather than executed).
 func duckReturnsRows(stmt string) bool {
-	switch strings.ToUpper(firstWord(stmt)) {
+	switch w := strings.ToUpper(firstWord(stmt)); w {
+	case "INSERT", "UPDATE", "DELETE", "REPLACE":
+		return returningRe.MatchString(stmt) // ... RETURNING produces rows
 	case "SELECT", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "WITH", "VALUES", "TABLE", "FROM",
 		"PRAGMA", "SUMMARIZE", "CALL", "(":
 		return true

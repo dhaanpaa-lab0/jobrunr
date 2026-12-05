@@ -21,7 +21,7 @@ templ ConnectionsPage(conns []queue.Connection, f ConnectionForm, notice string)
 	@Layout("connections", "Connections") {
 		@Card("Database Connections") {
 			<p class="text-muted">
-				Stored connections are used by SQL tools (PostgreSQL, MariaDB, MongoDB and DuckDB) (see <a href="/tools">Tool Files</a>). Passwords are kept
+				Stored connections are used by SQL tools (PostgreSQL, MariaDB, MongoDB, SQLite and DuckDB) and by Lua/JavaScript tools (SQLite and DuckDB) (see <a href="/tools">Tool Files</a>). Passwords are kept
 				in the server's database file and are never displayed again.
 			</p>
 			if notice != "" {
@@ -45,10 +45,11 @@ templ ConnectionsPage(conns []queue.Connection, f ConnectionForm, notice string)
 				<div class="col-md-2">
 					<label class="form-label" for="c-driver">Type</label>
 					<select id="c-driver" name="driver" class="form-select">
-						<option value="postgres" selected?={ f.Driver != "mariadb" && f.Driver != "mongodb" && f.Driver != "duckdb" }>PostgreSQL</option>
+						<option value="postgres" selected?={ f.Driver != "mariadb" && f.Driver != "mongodb" && f.Driver != "duckdb" && f.Driver != "sqlite" }>PostgreSQL</option>
 						<option value="mariadb" selected?={ f.Driver == "mariadb" }>MariaDB</option>
 						<option value="mongodb" selected?={ f.Driver == "mongodb" }>MongoDB</option>
 						<option value="duckdb" selected?={ f.Driver == "duckdb" }>DuckDB</option>
+						<option value="sqlite" selected?={ f.Driver == "sqlite" }>SQLite</option>
 					</select>
 				</div>
 				<div class="col-md-3">
@@ -61,7 +62,7 @@ templ ConnectionsPage(conns []queue.Connection, f ConnectionForm, notice string)
 				</div>
 				<div class="col-md-4">
 					<label class="form-label" for="c-db">Database</label>
-					<input id="c-db" name="database" value={ f.Database } class="form-control" required placeholder="postgres  |  DuckDB: /path/to/file.duckdb or :memory:"/>
+					<input id="c-db" name="database" value={ f.Database } class="form-control" required placeholder="postgres  |  SQLite/DuckDB: file name in ./data (e.g. app.db) or :memory:"/>
 				</div>
 				<div class="col-md-3">
 					<label class="form-label" for="c-user">User</label>

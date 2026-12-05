@@ -1,0 +1,17 @@
+title: SQLite - Query a table
+# Needs a SQLite connection (Connections page, database e.g. "scratch.db" in ./data).
+sql: |-
+  CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, body TEXT);
+  INSERT INTO notes(body) VALUES ({{.text | sqlq}});
+  SELECT * FROM notes ORDER BY id DESC LIMIT 10;
+connection: "{{.conn}}"
+csv: true
+tool_parameters:
+  - param_name: conn
+    param_label: Connection
+    param_type: connection
+    param_driver: sqlite
+    param_options: {}
+  - param_name: text
+    param_label: Note
+    param_options: {}

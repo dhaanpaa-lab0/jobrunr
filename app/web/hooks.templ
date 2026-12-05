@@ -1,0 +1,27 @@
+package web
+
+import "nexussds.com/jobrunr/app/backend/toolmanager"
+
+templ HooksPage(g toolmanager.GlobalHooks, notice, problem string) {
+	@Layout("hooks", "Global Hooks") {
+		@Card("Global Hooks") {
+			if notice != "" {
+				@Alert("success", notice)
+			}
+			if problem != "" {
+				@Alert("danger", "The saved global hooks cannot be used, so new jobs will fail until this is fixed: "+problem+" Saving below replaces them.")
+			}
+			<p class="text-muted">
+				These scripts run around <strong>every</strong> tool. The order is: global before, the tool's own before, the tool,
+				the tool's after, global after. A failing before script stops the job without running the tool; a failing
+				after script is reported in the output but does not change the job's status. They are stored in
+				<code>tools/global_hooks.yaml</code> and apply to jobs queued from now on.
+			</p>
+			<form hx-put="/hooks" hx-swap="none">
+				@eventScriptField("before", "Global before script", g.Before, "Runs before every tool.")
+				@eventScriptField("after", "Global after script", g.After, "Runs after every tool, also when it failed, and also gets job_status (complete or failed).")
+				<button type="submit" class="btn btn-primary">Save</button>
+			</form>
+		}
+	}
+}

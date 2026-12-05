@@ -29,6 +29,16 @@ func sqlLiteral(v interface{}) (string, error) {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'", nil
 }
 
+// sqliteLiteral quotes a value as a SQLite string literal. Backslash is an
+// ordinary character there (no E” strings), so only quotes are doubled.
+func sqliteLiteral(v interface{}) (string, error) {
+	s := fmt.Sprint(v)
+	if strings.ContainsRune(s, 0) {
+		return "", errors.New("value contains a NUL character")
+	}
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'", nil
+}
+
 // mariaLiteral quotes a value as a MariaDB string literal. Backslash is an
 // escape character there, so it is doubled along with the quote.
 func mariaLiteral(v interface{}) (string, error) {
@@ -76,6 +86,9 @@ type ConnectionResolver func(name string) ([]string, error)
 // {{.p | sqlq}} (string literal) or {{.p | sqlid}} (identifier); a bare
 // {{.p}} is pasted in as-is.
 func (t *Tool) RenderSQL(args map[string]interface{}, globals map[string]string, resolve ConnectionResolver) (Rendered, error) {
+	if t.fileErr != nil {
+		return Rendered{}, t.fileErr
+	}
 	if !t.IsSQL() {
 		return Rendered{}, fmt.Errorf("tool %q is not a SQL tool", t.Title)
 	}
@@ -107,6 +120,8 @@ func (t *Tool) RenderSQL(args map[string]interface{}, globals map[string]string,
 			funcs = template.FuncMap{"sqlq": mariaLiteral, "sqlid": mariaIdent}
 		case sqlrun.DriverMongoDB:
 			funcs = template.FuncMap{"sqlq": jsonLiteral, "sqlid": jsonLiteral}
+		case sqlrun.DriverSQLite:
+			funcs = template.FuncMap{"sqlq": sqliteLiteral, "sqlid": sqlIdent}
 		}
 	}
 	script, err := renderTemplateFuncs(t.SQL, args, globals, funcs)

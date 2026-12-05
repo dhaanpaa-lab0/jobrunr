@@ -83,16 +83,13 @@ func (c *Connection) normalize() error {
 	fail := func(msg string) error { return errors.Join(ErrInvalidConn, errors.New(msg)) }
 	driver, ok := sqlrun.NormalizeDriver(strings.TrimSpace(c.Driver))
 	if !ok {
-		return fail("driver must be postgres, mariadb, mongodb or duckdb")
+		return fail("driver must be postgres, mariadb, mongodb, sqlite or duckdb")
 	}
 	c.Driver = driver
-	if driver == sqlrun.DriverDuckDB {
-		// Embedded: only the database file path (or :memory:) applies.
-		if c.Database == "" {
-			return fail("database is required (a file path or :memory:)")
-		}
-		if strings.ContainsRune(c.Database, 0) || strings.ContainsAny(c.Database, "\r\n") {
-			return fail("values must not contain control characters")
+	if sqlrun.IsEmbedded(driver) {
+		// Embedded: only the database file (in the data folder) or :memory: applies.
+		if err := sqlrun.ValidateDBName(c.Database); err != nil {
+			return fail(err.Error())
 		}
 		c.Host, c.User, c.Password, c.SSLMode, c.AuthSource = "", "", "", "", ""
 		c.Port, c.OSAuth = 0, false

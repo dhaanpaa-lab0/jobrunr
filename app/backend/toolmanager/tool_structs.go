@@ -8,6 +8,8 @@ import (
 	"strings"
 	"text/template"
 	"time"
+
+	"nexussds.com/jobrunr/app/queue"
 )
 
 type Tool struct {
@@ -25,8 +27,24 @@ type Tool struct {
 	Connection string `yaml:"connection,omitempty" json:"connection,omitempty"`
 	// Lua is a script run in-process by an embedded Lua interpreter (no shell
 	// needed). Parameters are in the `args` table and global settings in `global`.
-	Lua     string `yaml:"lua,omitempty" json:"lua,omitempty"`
-	Timeout string `yaml:"timeout,omitempty" json:"timeout"` // e.g. "30s", "5m"; empty = no limit
+	Lua string `yaml:"lua,omitempty" json:"lua,omitempty"`
+	// JS is a JavaScript run in-process by an embedded interpreter (no shell
+	// needed). Parameters are in `args`, global settings in `global`, and the
+	// `fs` object reads and writes files in the ./storage folder.
+	JS string `yaml:"js,omitempty" json:"js,omitempty"`
+	// ScriptFile, SQLFile, LuaFile and JSFile take the multi-line script from a
+	// file instead of inline text: a path relative to the tools folder, read each
+	// time the tool is used. Use either the inline field or its file, not both.
+	ScriptFile string `yaml:"script_file,omitempty" json:"script_file,omitempty"`
+	SQLFile    string `yaml:"sql_file,omitempty" json:"sql_file,omitempty"`
+	LuaFile    string `yaml:"lua_file,omitempty" json:"lua_file,omitempty"`
+	JSFile     string `yaml:"js_file,omitempty" json:"js_file,omitempty"`
+	// Before and After are optional scripts (bash, js or lua) that run around
+	// the tool's own script. See EventScript.
+	Before  EventScript `yaml:"before,omitempty" json:"before,omitempty"`
+	After   EventScript `yaml:"after,omitempty" json:"after,omitempty"`
+	fileErr error       // problem reading a script file; reported by Render
+	Timeout string      `yaml:"timeout,omitempty" json:"timeout"` // e.g. "30s", "5m"; empty = no limit
 	// DisableImmediate hides "Execute Immediate" for this tool: it can only be
 	// queued (and the server refuses immediate runs of it).
 	DisableImmediate bool `yaml:"disable_immediate,omitempty" json:"disable_immediate,omitempty"`
@@ -72,6 +90,12 @@ type Rendered struct {
 	Timeout time.Duration // 0 = no limit
 	Env     []string      // extra KEY=VALUE environment entries (parameters and globals)
 	CSV     bool          // SQL jobs: save results as CSV
+	// Before and After are the event scripts to run, in order: global before,
+	// tool before; tool after, global after. Attached by backend.RenderCommand.
+	Before, After []queue.Hook
+	// ToolName is the tool's ID (its upper-cased name), given to event scripts
+	// as tool_name. Set by the caller for immediate runs; queued jobs carry it already.
+	ToolName string
 }
 
 // DefaultShell is used for scripts that do not name an interpreter.
@@ -109,7 +133,13 @@ func (t *Tool) timeoutDuration() (time.Duration, error) {
 // (when it is a valid identifier) and global settings as GLOBAL_<KEY>, which is
 // the injection-safe way to use them in scripts: "$serverIP".
 func (t *Tool) Render(args map[string]interface{}, globals map[string]string) (Rendered, error) {
+	if t.fileErr != nil {
+		return Rendered{}, t.fileErr
+	}
 	hasCmd, hasScript := strings.TrimSpace(t.Command) != "", strings.TrimSpace(t.Script) != ""
+	if t.IsJS() {
+		return t.renderJS(args, globals)
+	}
 	if t.IsLua() {
 		return t.renderLua(args, globals)
 	}

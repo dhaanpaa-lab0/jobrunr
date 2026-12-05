@@ -1,0 +1,17 @@
+title: JavaScript - Append to a storage file
+# JavaScript tools run in-process: parameters are in `args`, global settings in
+# `global`, and `fs` reads/writes files inside the ./storage folder only.
+js: |-
+  const file = "notes/" + args.name + ".txt";
+  fs.appendFile(file, new Date().toISOString() + " " + args.text + "\n");
+  console.log("Wrote to storage/" + file);
+  console.log(fs.readFile(file));
+  console.log("Files:", fs.list("notes"));
+timeout: 1m
+tool_parameters:
+  - param_name: name
+    param_label: File name
+    param_options: {}
+  - param_name: text
+    param_label: Text
+    param_options: {}

@@ -14,10 +14,14 @@ type ToolForm struct {
 	DisableImmediate bool
 	CSV              bool // SQL tools: also save results as CSV
 	SubmitProtected  bool // the tool already has a submission password
-	Mode    string // "command", "script", "sql" or "lua"
+	File    string // script file (relative to ./tools) instead of the text
+	Mode    string // "command", "script", "sql", "lua" or "js"
 	SQL     string
 	Lua     string
+	JS      string
 	Connection string
+	// Before and After are the event scripts run around the tool.
+	Before, After toolmanager.EventScript
 	// Connections are the stored connection names offered as suggestions.
 	Connections []string
 	Params  []ParamForm
@@ -53,7 +57,10 @@ templ ToolsPage(files []toolmanager.ToolFile, notice string) {
 									<td><code>{ f.Name }.tool.yaml</code></td>
 									<td>{ f.Title }</td>
 									<td>
-										if f.Lua != "" {
+										if f.JS != "" {
+											<span class="badge bg-warning text-dark me-1">js</span>
+											<code title={ f.JS }>{ scriptSummary(f.JS) }</code>
+										} else if f.Lua != "" {
 											<span class="badge bg-success me-1">lua</span>
 											<code title={ f.Lua }>{ scriptSummary(f.Lua) }</code>
 										} else if f.SQL != "" {
@@ -132,6 +139,8 @@ templ ToolFormPage(f ToolForm) {
 						<label class="btn btn-outline-primary" for="tf-mode-sql">SQL</label>
 						<input id="tf-mode-lua" type="radio" name="mode" value="lua" class="btn-check" x-model="mode"/>
 						<label class="btn btn-outline-primary" for="tf-mode-lua">Lua</label>
+						<input id="tf-mode-js" type="radio" name="mode" value="js" class="btn-check" x-model="mode"/>
+						<label class="btn btn-outline-primary" for="tf-mode-js">JavaScript</label>
 					</div>
 					<div x-show="mode === 'command'">
 						<label class="form-label d-block" for="tf-cmd">Command</label>
@@ -158,7 +167,7 @@ templ ToolFormPage(f ToolForm) {
 							spellcheck="false"
 							wrap="off"
 							data-tab-indent
-							x-bind:required="mode === 'script'"
+							x-bind:required="mode === 'script' && !file"
 							placeholder={ "set -e\necho \"Pinging $serverIP\"\nping -c 3 \"$serverIP\"" }
 						>{ f.Script }</textarea>
 						<div class="form-text">
@@ -182,7 +191,7 @@ templ ToolFormPage(f ToolForm) {
 							spellcheck="false"
 							wrap="off"
 							data-tab-indent
-							x-bind:required="mode === 'lua'"
+							x-bind:required="mode === 'lua' && !file"
 							placeholder={ "for i = 1, tonumber(args.count) do\n  print(\"Hello \" .. args.name .. \" #\" .. i)\nend" }
 						>{ f.Lua }</textarea>
 						<div class="form-text">
@@ -190,8 +199,39 @@ templ ToolFormPage(f ToolForm) {
 							(<code>args.serverIP</code>) and global settings in <code>global</code> (<code>global.SITE</code>); values are data,
 							not template text, so they cannot inject code. Output with <code>print(...)</code> or <code>printf(fmt, ...)</code>;
 							<code>sleep(seconds)</code>, <code>env("NAME")</code> and <code>os.time()</code> are available, along with the
-							<code>string</code>, <code>table</code> and <code>math</code> libraries. There is no file, network or process access.
-							An uncaught error fails the job.
+							<code>string</code>, <code>table</code> and <code>math</code> libraries. <code>json.encode(v)</code> and <code>json.decode(s)</code>
+							convert to and from JSON (<code>json.null</code> is JSON null). Files live in the server's <code>./storage</code> folder only:
+							<code>fs.readFile(p)</code>, <code>fs.writeFile(p, data)</code>, <code>fs.appendFile</code>, <code>fs.exists</code>,
+							<code>fs.stat</code>, <code>fs.list(dir)</code>, <code>fs.mkdir</code> and <code>fs.remove</code>. Stored SQLite and DuckDB
+							connections: <code>db.query(conn, sql, params)</code> returns an array of row tables and
+							<code>db.exec(conn, sql, params)</code> returns the rows affected (<code>?</code> placeholders; the optional params argument is an array table, with <code>json.null</code> as NULL).
+							There is no network or process access. An uncaught error fails the job.
+						</div>
+					</div>
+					<div x-show="mode === 'js'">
+						<label class="form-label d-block" for="tf-js">JavaScript</label>
+						<textarea
+							id="tf-js"
+							name="js"
+							class="form-control font-monospace"
+							rows="14"
+							spellcheck="false"
+							wrap="off"
+							data-tab-indent
+							x-bind:required="mode === 'js' && !file"
+							placeholder={ "const text = fs.readFile(\"notes.txt\");\nfs.writeFile(\"copy/\" + args.name + \".txt\", text.toUpperCase());\nconsole.log(fs.list());" }
+						>{ f.JS }</textarea>
+						<div class="form-text">
+							Runs in an embedded JavaScript (ES2015+) interpreter, no shell needed. Parameters are in the <code>args</code> object
+							(<code>args.serverIP</code>) and global settings in <code>global</code>; values are data, not template text.
+							Output with <code>console.log(...)</code> or <code>print(...)</code>; <code>sleep(seconds)</code> and
+							<code>env("NAME")</code> are available. Files live in the server's <code>./storage</code> folder only:
+							<code>fs.readFile(p)</code>, <code>fs.writeFile(p, data)</code>, <code>fs.appendFile(p, data)</code>,
+							<code>fs.exists(p)</code>, <code>fs.stat(p)</code>, <code>fs.list(dir)</code>, <code>fs.mkdir(p)</code> and
+							<code>fs.remove(p)</code>. Stored SQLite and DuckDB connections:
+							<code>db.query(conn, sql, [params])</code> returns an array of row objects and
+							<code>db.exec(conn, sql, [params])</code> returns the rows affected (use <code>?</code> placeholders).
+							There is no network or process access. An uncaught error fails the job.
 						</div>
 					</div>
 					<div x-show="mode === 'sql'">
@@ -225,12 +265,12 @@ templ ToolFormPage(f ToolForm) {
 							spellcheck="false"
 							wrap="off"
 							data-tab-indent
-							x-bind:required="mode === 'sql'"
+							x-bind:required="mode === 'sql' && !file"
 							placeholder={ "SELECT * FROM pg_stat_activity WHERE datname = {{.db | sqlq}};" }
 						>{ f.SQL }</textarea>
 						<div class="form-text">
-							A PostgreSQL or MariaDB script (the stored connection's type decides; for a MongoDB connection enter JSON, e.g. <code>{ `{"collection":"orders","pipeline":[{"$match":{"customer":{{.c | sqlq}}}}]}` }</code>, where <code>sqlq</code> inserts a JSON string); statements are separated by <code>;</code>.
-							PostgreSQL scripts run as one transaction; MariaDB statements run in order and stop at the first error. Queries (<code>SELECT</code>, <code>VALUES</code>, <code>... RETURNING</code>) print as a table,
+							A PostgreSQL, MariaDB, SQLite or DuckDB script (the stored connection's type decides; for a MongoDB connection enter JSON, e.g. <code>{ `{"collection":"orders","pipeline":[{"$match":{"customer":{{.c | sqlq}}}}]}` }</code>, where <code>sqlq</code> inserts a JSON string); statements are separated by <code>;</code>.
+							PostgreSQL scripts run as one transaction; MariaDB, SQLite and DuckDB statements run in order and stop at the first error (SQLite files live in <code>./data</code>). Queries (<code>SELECT</code>, <code>VALUES</code>, <code>... RETURNING</code>) print as a table,
 							other statements print their result (e.g. <code>INSERT 0 1</code> or <code>OK, 1 row affected</code>). Insert parameters with
 							<code>{ "{{.param | sqlq}}" }</code> (quoted value) or <code>{ "{{.param | sqlid}}" }</code> (quoted identifier);
 							a bare <code>{ "{{.param}}" }</code> is pasted in unquoted.
@@ -241,7 +281,26 @@ templ ToolFormPage(f ToolForm) {
 							<div class="form-text">Every result set is written in full (not limited to 1000 rows) to the server's <code>output/</code> folder and offered as a download on the job page and at <code>/api/jobs/:id/csv</code>.</div>
 						</div>
 					</div>
+					<div class="mt-3" x-show="mode !== 'command'">
+						<label class="form-label" for="tf-file">Script file (optional)</label>
+						<input
+							id="tf-file"
+							name="file"
+							value={ f.File }
+							x-model="file"
+							class="form-control font-monospace"
+							maxlength="200"
+							placeholder="scripts/backup.sh"
+						/>
+						<div class="form-text">
+							Read the script from a file in the <code>tools</code> folder instead of the text above (which is then ignored). It is
+							re-read every time the tool runs, so you can edit it with any editor. In a tool file this is
+							<code>script_file</code>, <code>sql_file</code>, <code>lua_file</code> or <code>js_file</code>.
+						</div>
+					</div>
 				</div>
+				@eventScriptField("before", "Before script (optional)", f.Before, "Runs before the tool. If it fails, the tool is not run and the job fails.")
+				@eventScriptField("after", "After script (optional)", f.After, "Runs after the tool, also when it failed, and also gets job_status (complete or failed). If it fails, the error is added to the output but the job's status stays as it was.")
 				<div class="mb-3" style="max-width: 20rem">
 					<label class="form-label" for="tf-timeout">Timeout (optional)</label>
 					<input id="tf-timeout" name="timeout" value={ f.Timeout } class="form-control" placeholder="e.g. 30s or 5m"/>
@@ -319,6 +378,7 @@ templ ToolFormPage(f ToolForm) {
 								<option value="mariadb">MariaDB only</option>
 								<option value="mongodb">MongoDB only</option>
 								<option value="duckdb">DuckDB only</option>
+								<option value="sqlite">SQLite only</option>
 							</select>
 						</div>
 						<div class="col-md-2">
@@ -334,4 +394,44 @@ templ ToolFormPage(f ToolForm) {
 			</form>
 		}
 	}
+}
+
+// eventScriptField is the editor for a tool's before or after script.
+templ eventScriptField(name, title string, e toolmanager.EventScript, help string) {
+	<details class="mb-3" open?={ !e.Empty() }>
+		<summary class="form-label">{ title }</summary>
+		<div class="mt-2" style="max-width: 12rem">
+			<label class="form-label" for={ "tf-" + name + "-lang" }>Language</label>
+			<select id={ "tf-" + name + "-lang" } name={ name + "_lang" } class="form-select">
+				<option value="">(none)</option>
+				for _, l := range []string{"bash", "js", "lua"} {
+					<option value={ l } selected?={ e.Lang == l }>{ l }</option>
+				}
+			</select>
+		</div>
+		<textarea
+			name={ name + "_script" }
+			class="form-control font-monospace mt-2"
+			rows="6"
+			spellcheck="false"
+			wrap="off"
+			data-tab-indent
+			aria-label={ title }
+		>{ e.Script }</textarea>
+		<input
+			name={ name + "_file" }
+			value={ e.File }
+			class="form-control font-monospace mt-2"
+			maxlength="200"
+			placeholder="Script file in the tools folder instead of the text above (optional)"
+			aria-label={ title + " file" }
+		/>
+		<div class="form-text">
+			{ help } It is given <code>event</code>, <code>tool_name</code> and <code>job_id</code> (and <code>job_status</code> after), the job's
+			parameters, the global settings and the server's environment. In Lua and JavaScript: <code>args</code>, <code>global</code>,
+			<code>env("NAME")</code>, <code>environ()</code>, and the usual <code>json</code>/<code>JSON</code>, <code>http</code>, <code>fs</code>
+			and <code>db</code>. In bash: <code>$tool_name</code>, <code>$job_id</code>, <code>$job_status</code>, parameters by name and
+			<code>$GLOBAL_&lt;KEY&gt;</code>. Output is added to the job's output, marked <code>[before]</code> or <code>[after]</code>.
+		</div>
+	</details>
 }

@@ -99,3 +99,18 @@ func TestRenderSQLDuckDBQuoting(t *testing.T) {
 		t.Fatalf("got %q want %q", r.Command, want)
 	}
 }
+
+func TestRenderSQLSQLiteQuoting(t *testing.T) {
+	tool := &Tool{Title: "d", Connection: "s", SQL: `SELECT {{.v | sqlq}} FROM {{.t | sqlid}}`}
+	r, err := tool.RenderSQL(map[string]interface{}{"v": `a\b'c`, "t": `my"t`}, nil,
+		func(string) ([]string, error) {
+			return sqlrun.Conn{Driver: sqlrun.DriverSQLite, Database: "x.db"}.Env(), nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// SQLite has no E'' strings: a backslash is literal.
+	if want := `SELECT 'a\b''c' FROM "my""t"`; r.Command != want {
+		t.Fatalf("got %q want %q", r.Command, want)
+	}
+}

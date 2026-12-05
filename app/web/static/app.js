@@ -80,10 +80,12 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('alpine:init', () => {
   Alpine.data('toolForm', () => ({
     mode: 'command',
+    file: '',
     params: [],
     init() {
       const init = JSON.parse(this.$el.dataset.init || '{}')
       this.mode = init.mode || 'command'
+      this.file = init.file || ''
       this.params = init.params || []
     },
     addParam() { this.params.push({name: '', label: '', options: '', type: '', driver: ''}) },

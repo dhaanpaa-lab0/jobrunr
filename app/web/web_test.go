@@ -547,3 +547,68 @@ func TestOutputFileManager(t *testing.T) {
 		t.Errorf("second delete: %d", r.status)
 	}
 }
+
+func TestToolScriptFileFromEditor(t *testing.T) {
+	app := newApp(t)
+	dir := persistence.SpecialFolders["tools"]
+	os.WriteFile(filepath.Join(dir, "ext.lua"), []byte("print('from file')\n"), 0o644)
+	form := url.Values{"name": {"extlua"}, "title": {"Ext"}, "mode": {"lua"}, "lua": {"print('ignored')"}, "file": {"ext.lua"}}
+	if r := do(t, app, "POST", "/tools", form, true); r.status != 200 && r.status != 204 {
+		t.Fatalf("create: %d %q", r.status, r.body)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "extlua.tool.yaml"))
+	if !strings.Contains(string(raw), "lua_file: ext.lua") || strings.Contains(string(raw), "ignored") || strings.Contains(string(raw), "from file") {
+		t.Fatalf("yaml:\n%s", raw)
+	}
+	edit := do(t, app, "GET", "/tools/extlua/edit", nil, false)
+	if !strings.Contains(edit.body, `value="ext.lua"`) || strings.Contains(edit.body, "from file") {
+		t.Fatalf("editor should show only the file reference")
+	}
+	bad := url.Values{"name": {"extbad"}, "title": {"Bad"}, "mode": {"lua"}, "file": {"../x.lua"}}
+	if r := do(t, app, "POST", "/tools", bad, true); r.status == 200 || r.status == 204 {
+		t.Fatalf("path escape accepted: %d", r.status)
+	}
+}
+
+func TestGlobalHooksEditorAndRun(t *testing.T) {
+	app := newApp(t)
+	if r := do(t, app, "GET", "/hooks", nil, false); r.status != 200 || !strings.Contains(r.body, `nav-link active" href="/hooks">Global Hooks`) || !strings.Contains(r.body, "Global before script") {
+		t.Fatalf("page: %d", r.status)
+	}
+	// A bad script is refused with an alert in the flash area, and nothing is saved.
+	bad := do(t, app, "PUT", "/hooks", url.Values{"before_lang": {"lua"}, "before_script": {"for do"}}, true)
+	if bad.status != 422 || bad.header.Get("HX-Retarget") != "#flash" || !strings.Contains(bad.body, "Lua syntax error") {
+		t.Fatalf("bad: %d %v %q", bad.status, bad.header, bad.body)
+	}
+	ok := do(t, app, "PUT", "/hooks", url.Values{
+		"before_lang": {"bash"}, "before_script": {"echo start $tool_name"},
+		"after_lang": {"js"}, "after_script": {"console.log('end', job_status)"},
+	}, true)
+	if ok.status != 200 || !strings.HasPrefix(ok.header.Get("HX-Redirect"), "/hooks?notice=") {
+		t.Fatalf("save: %d %v", ok.status, ok.header)
+	}
+	page := do(t, app, "GET", "/hooks?notice=Saved", nil, false)
+	if !strings.Contains(page.body, "echo start $tool_name") || !strings.Contains(page.body, "Saved") {
+		t.Fatalf("saved page: %q", page.body)
+	}
+
+	r := do(t, app, "POST", "/run/queue", url.Values{"tool": {"echo"}, "arg.who": {"bob"}}, true)
+	m := jobIDInBanner.FindStringSubmatch(r.body)
+	if m == nil {
+		t.Fatalf("queue: %d %q", r.status, r.body)
+	}
+	s := do(t, app, "GET", "/jobs/"+m[1]+"/stream", nil, false)
+	for _, want := range []string{"[global before] start ECHO", "who=bob", "[global after] end complete"} {
+		if !strings.Contains(s.body, want) {
+			t.Errorf("output missing %q:\n%s", want, s.body)
+		}
+	}
+
+	// Clearing both scripts removes them.
+	if c := do(t, app, "PUT", "/hooks", url.Values{"before_lang": {"bash"}, "after_lang": {"js"}}, true); c.status != 200 {
+		t.Fatalf("clear: %d", c.status)
+	}
+	if p := do(t, app, "GET", "/hooks", nil, false); strings.Contains(p.body, "echo start") {
+		t.Fatal("cleared script still shown")
+	}
+}

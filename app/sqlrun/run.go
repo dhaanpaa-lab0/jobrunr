@@ -16,6 +16,7 @@ const (
 	DriverMariaDB  = "mariadb"
 	DriverMongoDB  = "mongodb"
 	DriverDuckDB   = "duckdb"
+	DriverSQLite   = "sqlite"
 )
 
 // NormalizeDriver maps an empty driver to PostgreSQL (older stored
@@ -24,7 +25,7 @@ func NormalizeDriver(d string) (string, bool) {
 	switch d {
 	case "", DriverPostgres:
 		return DriverPostgres, true
-	case DriverMariaDB, DriverMongoDB, DriverDuckDB:
+	case DriverMariaDB, DriverMongoDB, DriverDuckDB, DriverSQLite:
 		return d, true
 	}
 	return d, false
@@ -56,6 +57,8 @@ func (c Conn) Env() []string {
 		return c.mongoEnv()
 	case DriverDuckDB:
 		return c.duckEnv()
+	case DriverSQLite:
+		return c.sqliteEnv()
 	}
 	env := []string{
 		"JOBRUNR_DB_OSAUTH=" + boolEnv(c.OSAuth),
@@ -83,6 +86,8 @@ func ConnFromEnv(env []string) (Conn, bool) {
 			return mongoFromEnv(env)
 		case "JOBRUNR_DB_DRIVER=" + DriverDuckDB:
 			return duckFromEnv(env)
+		case "JOBRUNR_DB_DRIVER=" + DriverSQLite:
+			return sqliteFromEnv(env)
 		}
 	}
 	var c Conn
@@ -196,6 +201,8 @@ func Run(ctx context.Context, c Conn, script string, emit func(line string)) err
 		return runMongoDB(ctx, c, script, emit)
 	case DriverDuckDB:
 		return runDuckDB(ctx, c, script, emit)
+	case DriverSQLite:
+		return runSQLite(ctx, c, script, emit)
 	}
 	cfg, err := c.config()
 	if err != nil {

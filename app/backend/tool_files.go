@@ -65,3 +65,26 @@ func deleteToolFileHandler(ctx *fiber.Ctx) error {
 	}
 	return ctx.SendStatus(fiber.StatusNoContent)
 }
+
+// GET /api/global_hooks -> {"before":{lang,script,file},"after":{...}}
+// The scripts run around every tool; see toolmanager.GlobalHooks.
+func getGlobalHooksHandler(ctx *fiber.Ctx) error {
+	g, err := toolmanager.ReadGlobalHooks()
+	if err != nil {
+		return toolFileError(ctx, err)
+	}
+	return ctx.JSON(g)
+}
+
+// PUT /api/global_hooks with the same body replaces both scripts; an empty
+// script removes it.
+func putGlobalHooksHandler(ctx *fiber.Ctx) error {
+	var g toolmanager.GlobalHooks
+	if err := ctx.BodyParser(&g); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid request body")
+	}
+	if err := toolmanager.WriteGlobalHooks(g); err != nil {
+		return toolFileError(ctx, err)
+	}
+	return getGlobalHooksHandler(ctx)
+}

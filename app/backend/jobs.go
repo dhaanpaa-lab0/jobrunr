@@ -41,7 +41,8 @@ func openQueue() *queue.Queue {
 	return q
 }
 
-// RenderCommand fills a tool's command template from the args and global settings.
+// RenderCommand fills a tool's command template from the args and global
+// settings, and builds its event scripts.
 func RenderCommand(tool *toolmanager.Tool, args map[string]interface{}) (toolmanager.Rendered, error) {
 	settings, err := jobQueue.ListSettings()
 	if err != nil {
@@ -51,6 +52,47 @@ func RenderCommand(tool *toolmanager.Tool, args map[string]interface{}) (toolman
 	for _, s := range settings {
 		globals[s.Key] = s.Value
 	}
+	rendered, err := renderMain(tool, args, globals)
+	if err != nil {
+		return rendered, err
+	}
+	global, err := toolmanager.ReadGlobalHooks()
+	if err != nil {
+		return toolmanager.Rendered{}, fmt.Errorf("global hooks: %w", err)
+	}
+	var embeddedEnv []string
+	if tool.UsesEmbeddedScripts() || global.Embedded() {
+		if embeddedEnv, err = embeddedConnEnv(); err != nil {
+			return toolmanager.Rendered{}, err
+		}
+		// Lua and JavaScript tools may use the stored SQLite and DuckDB connections.
+		if tool.IsLua() || tool.IsJS() {
+			rendered.Env = append(rendered.Env, embeddedEnv...)
+		}
+	}
+	toolBefore, toolAfter, err := tool.RenderHooks(args, globals, embeddedEnv)
+	if err != nil {
+		return toolmanager.Rendered{}, err
+	}
+	globalBefore, globalAfter, err := global.Render(args, globals, embeddedEnv)
+	if err != nil {
+		return toolmanager.Rendered{}, err
+	}
+	// Global before, tool before ... tool after, global after.
+	for _, h := range []*queue.Hook{globalBefore, toolBefore} {
+		if h != nil {
+			rendered.Before = append(rendered.Before, *h)
+		}
+	}
+	for _, h := range []*queue.Hook{toolAfter, globalAfter} {
+		if h != nil {
+			rendered.After = append(rendered.After, *h)
+		}
+	}
+	return rendered, nil
+}
+
+func renderMain(tool *toolmanager.Tool, args map[string]interface{}, globals map[string]string) (toolmanager.Rendered, error) {
 	if tool.IsSQL() {
 		return tool.RenderSQL(args, globals, func(name string) ([]string, error) {
 			c, err := jobQueue.GetConnection(name)
@@ -62,6 +104,26 @@ func RenderCommand(tool *toolmanager.Tool, args map[string]interface{}) (toolman
 		})
 	}
 	return tool.Render(args, globals)
+}
+
+// embeddedConnEnv is the job Env entry listing the stored SQLite and DuckDB
+// connections that Lua and JavaScript scripts may use.
+func embeddedConnEnv() ([]string, error) {
+	conns, err := jobQueue.ListConnections()
+	if err != nil {
+		return nil, err
+	}
+	embedded := map[string]sqlrun.EmbeddedConn{}
+	for _, c := range conns {
+		if d, _ := sqlrun.NormalizeDriver(c.Driver); sqlrun.IsEmbedded(d) {
+			embedded[c.Name] = sqlrun.EmbeddedConn{Driver: d, Database: c.Database}
+		}
+	}
+	entry, err := sqlrun.EncodeEmbedded(embedded)
+	if err != nil {
+		return nil, err
+	}
+	return []string{entry}, nil
 }
 
 type enqueueRequest struct {
@@ -145,7 +207,7 @@ func EnqueueTool(toolName string, args map[string]interface{}, opt EnqueueOption
 		return nil, fmt.Errorf("%w: %v", ErrBadCommand, err)
 	}
 	return jobQueue.Enqueue(strings.ToUpper(strings.TrimSpace(toolName)),
-		queue.Spec{Command: rendered.Command, Shell: rendered.Shell, Env: rendered.Env, Timeout: rendered.Timeout, RunAt: opt.RunAt, CSV: rendered.CSV}, args)
+		queue.Spec{Command: rendered.Command, Shell: rendered.Shell, Env: rendered.Env, Before: rendered.Before, After: rendered.After, Timeout: rendered.Timeout, RunAt: opt.RunAt, CSV: rendered.CSV}, args)
 }
 
 // ToolPasswordHeader carries a protected tool's submission password.

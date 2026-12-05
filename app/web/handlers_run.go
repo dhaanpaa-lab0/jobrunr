@@ -164,6 +164,7 @@ func runImmediate(c *fiber.Ctx) error {
 	if err != nil {
 		return flashError(c, fiber.StatusUnprocessableEntity, err.Error())
 	}
+	rendered.ToolName = strings.ToUpper(name)
 	token, err := storePending(rendered)
 	if err != nil {
 		log.Errorf("immediate token: %v", err)

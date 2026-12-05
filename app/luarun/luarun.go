@@ -1,8 +1,9 @@
 // Package luarun runs Lua scripts in-process (gopher-lua, pure Go) for "lua"
 // tools. Scripts get the job's parameters and the global settings as tables and
-// print their output line by line. Only a small, file/process-free subset of the
+// print their output line by line. Only a small, process-free subset of the
 // standard library is loaded, so a script cannot touch the host except through
-// the helpers below.
+// the helpers below: `fs` (files in the storage folder), `db` (the stored
+// SQLite and DuckDB connections), `json` and `http`.
 package luarun
 
 import (
@@ -16,6 +17,8 @@ import (
 
 	lua "github.com/yuin/gopher-lua"
 	"github.com/yuin/gopher-lua/parse"
+	"nexussds.com/jobrunr/app/scriptdb"
+	"nexussds.com/jobrunr/app/storefs"
 )
 
 // InputEnvKey is the job Env entry that carries the script's input as JSON.
@@ -26,6 +29,9 @@ const InputEnvKey = "JOBRUNR_LUA_INPUT"
 type Input struct {
 	Args   map[string]string `json:"args"`
 	Global map[string]string `json:"global"`
+	Env    []string          `json:"-"` // the job's environment; lists the usable database connections
+	// Vars become extra string globals (event scripts: event, tool_name, job_id, job_status).
+	Vars map[string]string `json:"-"`
 }
 
 // EncodeInput returns the job Env entry for in.
@@ -125,6 +131,17 @@ func Run(ctx context.Context, script string, in Input, emit func(string)) error 
 		L.Push(lua.LString(os.Getenv(L.CheckString(1))))
 		return 1
 	}))
+	// environ() returns every server environment variable as a table.
+	L.SetGlobal("environ", L.NewFunction(func(L *lua.LState) int {
+		m := map[string]string{}
+		for _, kv := range os.Environ() {
+			if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+				m[k] = v
+			}
+		}
+		L.Push(strTable(L, m))
+		return 1
+	}))
 	// A small os: clock and time only.
 	osT := L.NewTable()
 	osT.RawSetString("time", L.NewFunction(func(L *lua.LState) int {
@@ -141,8 +158,23 @@ func Run(ctx context.Context, script string, in Input, emit func(string)) error 
 	}))
 	L.SetGlobal("os", osT)
 
+	st, err := storefs.Open()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	sess := scriptdb.NewSession(ctx, in.Env)
+	defer sess.Close()
+	openFS(L, st)
+	openDB(L, sess)
+	openJSON(L)
+	openHTTP(L, ctx)
+
 	L.SetGlobal("args", strTable(L, in.Args))
 	L.SetGlobal("global", strTable(L, in.Global))
+	for k, v := range in.Vars {
+		L.SetGlobal(k, lua.LString(v))
+	}
 
 	fn, err := L.Load(strings.NewReader(script), "script")
 	if err != nil {

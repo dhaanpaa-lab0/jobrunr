@@ -35,6 +35,7 @@ func GetTools() map[string]Tool {
 				continue
 			}
 
+			tool.resolveExternal()
 			tools[toolName] = tool
 		}
 	}

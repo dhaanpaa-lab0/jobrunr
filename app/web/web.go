@@ -47,6 +47,9 @@ func Register(app *fiber.App) {
 	app.Put("/settings/:key", settingUpdate)
 	app.Delete("/settings/:key", settingDelete)
 
+	app.Get("/hooks", hooksPage)
+	app.Put("/hooks", hooksSave)
+
 	app.Get("/connections", connectionsPage)
 	app.Post("/connections", connectionSave)
 	app.Delete("/connections/:name", connectionDelete)

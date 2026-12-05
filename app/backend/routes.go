@@ -27,6 +27,8 @@ func SetupRoutes(app *fiber.App) {
 	api.Get("/tool_files/:name", getToolFileHandler)
 	api.Put("/tool_files/:name", updateToolFileHandler)
 	api.Delete("/tool_files/:name", deleteToolFileHandler)
+	api.Get("/global_hooks", getGlobalHooksHandler)
+	api.Put("/global_hooks", putGlobalHooksHandler)
 
 	jobQueue = openQueue()
 	api.Post("/jobs", enqueueJobHandler)
@@ -73,6 +75,28 @@ func StreamCommand(rendered toolmanager.Rendered, emit func(line string)) bool {
 // when the run succeeded). Immediate runs have no job, so the files are named
 // immediate-<random>.csv.
 func StreamCommandCSV(rendered toolmanager.Rendered, emit func(line string)) (bool, []string) {
+	if len(rendered.Before) == 0 && len(rendered.After) == 0 {
+		return streamMain(rendered, emit)
+	}
+	// Event scripts: an immediate run has no job, so it gets a made-up job id.
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	ev := queue.HookEvent{Name: "before", ToolName: rendered.ToolName, JobID: "immediate-" + hex.EncodeToString(b)}
+	ok, files := false, []string(nil)
+	if err := queue.RunHookSteps(rendered.Before, ev, rendered.Timeout, emit); err != nil {
+		emit("Error: " + err.Error())
+	} else {
+		ok, files = streamMain(rendered, emit)
+	}
+	ev.Name, ev.JobStatus = "after", queue.StatusFailed
+	if ok {
+		ev.JobStatus = queue.StatusComplete
+	}
+	_ = queue.RunHookSteps(rendered.After, ev, rendered.Timeout, emit) // reports its own errors
+	return ok, files
+}
+
+func streamMain(rendered toolmanager.Rendered, emit func(line string)) (bool, []string) {
 	ctx, cancel := context.Background(), context.CancelFunc(func() {})
 	var csvOut *sqlrun.CSVOutput
 	if rendered.CSV && rendered.Shell == queue.ShellSQL && jobQueue.OutputDir() != "" {
