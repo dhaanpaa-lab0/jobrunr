@@ -1,0 +1,123 @@
+package web
+
+import "nexussds.com/jobrunr/app/queue"
+
+templ SettingsPage(settings []queue.Setting) {
+	@Layout("settings", "Settings") {
+		@Card("Global Settings") {
+			<p class="text-muted">
+				Use these in a tool's command as <code>{ "{{.global.KEY}}" }</code>
+				(or <code>{ `{{index .global "my-key"}}` }</code> when a key contains <code>-</code> or <code>.</code>).
+				In scripts they are also available as <code>$GLOBAL_KEY</code>.
+			</p>
+			<form
+				class="row g-2 mb-4"
+				hx-post="/settings"
+				hx-target="#settings-rows"
+				hx-swap="innerHTML"
+				data-reset-on-success
+			>
+				<div class="col-md-4">
+					<input
+						name="key"
+						class="form-control"
+						placeholder="Key (letters, digits, _ - .)"
+						maxlength="128"
+						pattern="[A-Za-z0-9_.\-]{1,128}"
+						required
+						aria-label="New key"
+					/>
+				</div>
+				<div class="col-md-6">
+					<input name="value" class="form-control" placeholder="Value" maxlength="4096" aria-label="New value"/>
+				</div>
+				<div class="col-md-2 d-grid">
+					<button type="submit" class="btn btn-primary">Add / Update</button>
+				</div>
+			</form>
+			<div class="table-responsive">
+				<table class="table table-hover align-middle">
+					<thead>
+						<tr>
+							<th style="width: 30%">Key</th>
+							<th>Value</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody id="settings-rows">
+						@SettingsRows(settings)
+					</tbody>
+				</table>
+			</div>
+		}
+	}
+}
+
+templ SettingsRows(settings []queue.Setting) {
+	if len(settings) == 0 {
+		<tr><td colspan="3" class="text-muted">No settings yet.</td></tr>
+	}
+	for _, s := range settings {
+		@SettingRow(s)
+	}
+}
+
+templ SettingRow(s queue.Setting) {
+	<tr>
+		<td><code>{ s.Key }</code></td>
+		<td><span class="text-break">{ s.Value }</span></td>
+		<td class="text-end text-nowrap">
+			<button
+				type="button"
+				class="btn btn-sm btn-outline-primary me-1"
+				hx-get={ "/settings/" + s.Key + "/edit" }
+				hx-target="closest tr"
+				hx-swap="outerHTML"
+			>Edit</button>
+			<button
+				type="button"
+				class="btn btn-sm btn-outline-danger"
+				hx-delete={ "/settings/" + s.Key }
+				hx-confirm={ "Delete setting \"" + s.Key + "\"?" }
+				hx-target="closest tr"
+				hx-swap="outerHTML"
+			>Delete</button>
+		</td>
+	</tr>
+}
+
+templ SettingEditRow(s queue.Setting) {
+	<tr>
+		<td><code>{ s.Key }</code></td>
+		<td>
+			<input
+				name="value"
+				value={ s.Value }
+				class="form-control form-control-sm"
+				maxlength="4096"
+				autofocus
+				hx-put={ "/settings/" + s.Key }
+				hx-trigger="keyup[key=='Enter']"
+				hx-target="closest tr"
+				hx-swap="outerHTML"
+			/>
+		</td>
+		<td class="text-end text-nowrap">
+			<button
+				type="button"
+				class="btn btn-sm btn-primary me-1"
+				hx-put={ "/settings/" + s.Key }
+				hx-include="closest tr"
+				hx-target="closest tr"
+				hx-swap="outerHTML"
+			>Save</button>
+			<button
+				type="button"
+				class="btn btn-sm btn-secondary"
+				hx-get={ "/settings/" + s.Key }
+				hx-target="closest tr"
+				hx-swap="outerHTML"
+			>Cancel</button>
+		</td>
+	</tr>
+}

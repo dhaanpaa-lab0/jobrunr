@@ -1,0 +1,4 @@
+title: Test Mariadb
+sql: SELECT NOW() AS D;
+connection: localmariadb
+tool_parameters: []

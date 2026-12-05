@@ -1,0 +1,17 @@
+title: MongoDB - Orders per Customer
+# Pick the stored MongoDB connection when running (add them under Connections).
+connection: "{{.db}}"
+sql: |-
+    {
+      "collection": "orders",
+      "pipeline": [
+        {"$group": {"_id": "$customer", "orders": {"$sum": 1}, "total": {"$sum": "$total"}}},
+        {"$sort": {"_id": 1}}
+      ]
+    }
+tool_parameters:
+  - param_name: db
+    param_label: Connection
+    param_type: connection
+    param_driver: mongodb
+    param_options: {}

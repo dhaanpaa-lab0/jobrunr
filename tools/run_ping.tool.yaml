@@ -1,9 +1,0 @@
-title: "Ping another IP"
-command: "ping -c {{.pingCount}} {{.serverIP}}"
-tool_parameters:
-  - param_name: "serverIP"
-    param_label: "Server Name"
-    param_options: {}
-  - param_name: "pingCount"
-    param_label: "Ping Count"
-    param_options: {}

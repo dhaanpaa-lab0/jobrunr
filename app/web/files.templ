@@ -1,0 +1,59 @@
+package web
+
+import (
+	"net/url"
+
+	"nexussds.com/jobrunr/app/backend"
+)
+
+templ FilesPage(files []backend.OutputFile) {
+	@Layout("files", "Output Files") {
+		@Card("Output Files") {
+			<p class="text-muted">
+				Results saved by SQL/MongoDB tools that have CSV output enabled. Files are also deleted
+				automatically when their job is pruned.
+			</p>
+			if len(files) == 0 {
+				<p class="text-muted">The output folder is empty.</p>
+			} else {
+				<div x-data="{ q: '' }">
+					<div class="row g-2 mb-3 align-items-center">
+						<div class="col-md-4">
+							<input type="search" class="form-control" placeholder="Filter by name" aria-label="Filter files" x-model="q"/>
+						</div>
+						<div class="col text-muted small text-md-end">
+							{ fileCount(len(files)) }, { humanSize(totalSize(files)) } total
+						</div>
+					</div>
+					<div class="table-responsive">
+						<table class="table table-hover align-middle">
+							<thead>
+								<tr><th>Name</th><th class="text-end">Size</th><th>Modified</th><th></th></tr>
+							</thead>
+							<tbody>
+								for _, f := range files {
+									<tr x-show={ "'" + jsEscape(f.Name) + "'.toLowerCase().includes(q.toLowerCase())" }>
+										<td><code>{ f.Name }</code></td>
+										<td class="text-end text-nowrap">{ humanSize(f.Size) }</td>
+										<td>@localTime(f.Modified)</td>
+										<td class="text-end text-nowrap">
+											<a class="btn btn-sm btn-primary me-1" hx-boost="false" download href={ templ.URL("/files/" + url.PathEscape(f.Name) + "/download") }>Download</a>
+											<button
+												type="button"
+												class="btn btn-sm btn-outline-danger"
+												hx-delete={ "/files/" + url.PathEscape(f.Name) }
+												hx-confirm={ "Delete " + f.Name + "? This cannot be undone." }
+												hx-target="closest tr"
+												hx-swap="outerHTML"
+											>Delete</button>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				</div>
+			}
+		}
+	}
+}

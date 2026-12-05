@@ -6,9 +6,11 @@ import (
 )
 
 var SpecialFolders = map[string]string{
-	"tmp":   "./tmp",
-	"log":   "./log",
-	"tools": "./tools",
+	"tmp":    "./tmp",
+	"log":    "./log",
+	"tools":  "./tools",
+	"data":   "./data",
+	"output": "./output", // CSV results of SQL/MongoDB jobs
 }
 
 func init() {

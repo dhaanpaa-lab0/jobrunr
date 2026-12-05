@@ -2,12 +2,17 @@ package backend
 
 import (
 	"bufio"
-	"encoding/json"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/log"
-	"github.com/gofiber/websocket/v2"
+	"io"
 	"nexussds.com/jobrunr/app/backend/toolmanager"
-	"os/exec"
+	"nexussds.com/jobrunr/app/queue"
+	"nexussds.com/jobrunr/app/sqlrun"
+	"os"
 	"strings"
 )
 
@@ -16,8 +21,25 @@ func SetupRoutes(app *fiber.App) {
 	api := app.Group("/api")
 	api.Get("/available_tools", availableToolsHandler)
 	api.Get("/selected_tool/:tool", selectedToolHandler)
-	api.Get("/ws", websocket.New(handleSocketCall))
-	api.Get("/ws_text", websocket.New(handleLineModeSocket))
+
+	api.Get("/tool_files", listToolFilesHandler)
+	api.Post("/tool_files", createToolFileHandler)
+	api.Get("/tool_files/:name", getToolFileHandler)
+	api.Put("/tool_files/:name", updateToolFileHandler)
+	api.Delete("/tool_files/:name", deleteToolFileHandler)
+
+	jobQueue = openQueue()
+	api.Post("/jobs", enqueueJobHandler)
+	api.Get("/jobs", listJobsHandler)
+	api.Get("/jobs/:id", getJobHandler)
+	api.Get("/jobs/:id/output", getJobOutputHandler)
+	api.Get("/jobs/:id/csv", getJobCSVHandler)
+	api.Get("/settings", listSettingsHandler)
+	api.Put("/settings/:key", putSettingHandler)
+	api.Delete("/settings/:key", deleteSettingHandler)
+	api.Get("/connections", listConnectionsHandler)
+	api.Put("/connections/:name", putConnectionHandler)
+	api.Delete("/connections/:name", deleteConnectionHandler)
 }
 
 func selectedToolHandler(ctx *fiber.Ctx) error {
@@ -38,91 +60,86 @@ func availableToolsHandler(ctx *fiber.Ctx) error {
 	return ctx.JSON(toolmanager.GetToolDecodes())
 }
 
-func handleLineModeSocket(conn *websocket.Conn) {
-	log.Info("New Line Mode Client Connected")
-	defer log.Info("Client disconnected")
-	for {
-		messageType, message, err := conn.ReadMessage()
-		if err != nil {
-			log.Errorf("read error: %s", err)
-			break
-		}
-		log.Infof("messageType: %d", messageType)
-		log.Infof("message: %s", message)
-		messageParsed := strings.Split(string(message), "|")
-		if len(messageParsed) < 2 {
-			log.Errorf("Malformed message: %s", message)
-			continue
-		}
-		messageExecCommand := messageParsed[0]
-		log.Infof("messageExecCommand: %s", messageExecCommand)
-		messageExecArgs := strings.TrimSpace(strings.Join(messageParsed[1:], " "))
-		log.Infof("messageExecArgs: %s", messageExecArgs)
-		tool := toolmanager.GetTool(messageExecCommand)
-		if tool != nil {
-			var args map[string]interface{}
-			if err := json.Unmarshal([]byte(messageExecArgs), &args); err != nil {
-				log.Errorf("Failed to unmarshal args: %v", err)
-				continue
-			}
+// StreamCommand runs a rendered tool and passes every output line to emit.
+// It reports false (after emitting an "Error: ..." line) if the command could
+// not be started, timed out or exited with an error.
+func StreamCommand(rendered toolmanager.Rendered, emit func(line string)) bool {
+	ok, _ := StreamCommandCSV(rendered, emit)
+	return ok
+}
 
-			parsedCmd := tool.GetParsedCommand(args)
-			cmdParts := strings.Fields(parsedCmd)
-			if len(cmdParts) < 1 {
-				log.Error("Empty command")
-				continue
-			}
-			cmd := exec.Command(cmdParts[0], cmdParts[1:]...)
-			stdout, err := cmd.StdoutPipe()
-			if err != nil {
-				log.Errorf("Failed to create stdout pipe: %v", err)
-				conn.WriteMessage(websocket.TextMessage, []byte(messageExecCommand+"|Error: "+err.Error()+"\n"))
-				continue
-			}
-			stderr, err := cmd.StderrPipe()
-			if err != nil {
-				log.Errorf("Failed to create stderr pipe: %v", err)
-				conn.WriteMessage(websocket.TextMessage, []byte(messageExecCommand+"|Error: "+err.Error()+"\n"))
-				continue
-			}
-			if err := cmd.Start(); err != nil {
-				log.Errorf("Failed to start command: %v", err)
-				conn.WriteMessage(websocket.TextMessage, []byte(messageExecCommand+"|Error: "+err.Error()+"\n"))
-				continue
-			}
-			go func() {
-				scanner := bufio.NewScanner(stdout)
-				for scanner.Scan() {
-					conn.WriteMessage(websocket.TextMessage, []byte(messageExecCommand+"|"+scanner.Text()+"\n"))
-				}
-			}()
-			go func() {
-				scanner := bufio.NewScanner(stderr)
-				for scanner.Scan() {
-					conn.WriteMessage(websocket.TextMessage, []byte(messageExecCommand+"|"+scanner.Text()+"\n"))
-				}
-			}()
-			if err := cmd.Wait(); err != nil {
-				log.Errorf("Command finished with error: %v", err)
-				conn.WriteMessage(websocket.TextMessage, []byte(messageExecCommand+"|Error: "+err.Error()+"\n"))
-				continue
-			}
-		}
-		//messageExecHandler := realtime.HandlerRegistry[messageExecCommand]
-		//if messageExecHandler != nil {
-		//	messageExecHandler.Handle(conn, messageExecArgs...)
-		//}
-		finalOutput := messageExecCommand + "|Command Execute Complete\n"
-		conn.WriteMessage(websocket.TextMessage, []byte(finalOutput))
+// StreamCommandCSV is StreamCommand that also returns the CSV files saved for
+// a SQL/MongoDB tool with csv enabled (names in the output folder, kept only
+// when the run succeeded). Immediate runs have no job, so the files are named
+// immediate-<random>.csv.
+func StreamCommandCSV(rendered toolmanager.Rendered, emit func(line string)) (bool, []string) {
+	ctx, cancel := context.Background(), context.CancelFunc(func() {})
+	var csvOut *sqlrun.CSVOutput
+	if rendered.CSV && rendered.Shell == queue.ShellSQL && jobQueue.OutputDir() != "" {
+		b := make([]byte, 6)
+		_, _ = rand.Read(b)
+		csvOut = sqlrun.NewCSVOutput(jobQueue.OutputDir(), "immediate-"+hex.EncodeToString(b))
+		ctx = sqlrun.WithCSV(ctx, csvOut)
 	}
+	ok := streamCommand(ctx, cancel, rendered, emit)
+	if csvOut != nil {
+		return ok, csvOut.Close(ok)
+	}
+	return ok, nil
 }
 
-func handleSocketCall(conn *websocket.Conn) {
+func streamCommand(ctx context.Context, cancel context.CancelFunc, rendered toolmanager.Rendered, emit func(line string)) bool {
+	if rendered.Timeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, rendered.Timeout)
+	}
+	defer cancel()
 
-}
-
-func testRouteHandler(ctx *fiber.Ctx) error {
-	return ctx.JSON(fiber.Map{
-		"msg": "Hello World!",
-	})
+	fail := func(err error) bool {
+		log.Errorf("Command failed: %v", err)
+		emit("Error: " + err.Error())
+		return false
+	}
+	if err, inProcess := queue.ExecInProcess(ctx, rendered.Shell, rendered.Command, rendered.Env, emit); inProcess {
+		if err != nil {
+			if ctx.Err() == context.DeadlineExceeded {
+				err = fmt.Errorf("timed out after %s and was stopped", rendered.Timeout)
+			}
+			return fail(err)
+		}
+		return true
+	}
+	cmd, err := queue.NewCmd(ctx, rendered.Command, rendered.Shell, rendered.Env)
+	if err != nil {
+		return fail(err)
+	}
+	// One pipe for both streams keeps stdout and stderr (e.g. psql results and
+	// NOTICE/ERROR messages) in the order the program wrote them.
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return fail(err)
+	}
+	defer pr.Close()
+	cmd.Stdout, cmd.Stderr = pw, pw
+	if err := cmd.Start(); err != nil {
+		pw.Close()
+		return fail(err)
+	}
+	pw.Close() // the child holds its own copy; we only read
+	scanner := bufio.NewScanner(pr)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		emit(scanner.Text())
+	}
+	if err := scanner.Err(); err != nil {
+		emit("Error: output stopped: " + err.Error())
+		_, _ = io.Copy(io.Discard, pr) // keep draining so the child cannot block on a full pipe
+	}
+	waitErr := cmd.Wait()
+	if ctx.Err() == context.DeadlineExceeded {
+		return fail(fmt.Errorf("timed out after %s and was stopped", rendered.Timeout))
+	}
+	if waitErr != nil {
+		return fail(waitErr)
+	}
+	return true
 }

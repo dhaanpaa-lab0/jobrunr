@@ -1,0 +1,135 @@
+package web
+
+import (
+	"time"
+
+	"nexussds.com/jobrunr/app/backend/toolmanager"
+	"nexussds.com/jobrunr/app/queue"
+)
+
+templ RunPage(tools []ToolOption) {
+	@Layout("run", "Runner") {
+		@Card("Run a Tool") {
+			<form>
+				<div class="row mb-3">
+					<label for="tool" class="col-sm-2 col-form-label">Tool</label>
+					<div class="col-sm-10">
+						<select
+							id="tool"
+							name="tool"
+							class="form-select"
+							hx-get="/run/params"
+							hx-target="#params"
+							hx-trigger="change"
+						>
+							<option value="">Select a tool...</option>
+							for _, t := range tools {
+								<option value={ t.Key }>{ t.Title }</option>
+							}
+						</select>
+					</div>
+				</div>
+				<div id="params"></div>
+				<div class="row mb-3">
+					<label class="col-sm-2 col-form-label">Schedule</label>
+					<div class="col-sm-10">
+						<div class="row g-2 align-items-center">
+							<div class="col-auto">
+								<label for="sched-at" class="form-label mb-0">Run at</label>
+							</div>
+							<div class="col-auto">
+								<input id="sched-at" type="datetime-local" class="form-control" data-sched-at/>
+								<input type="hidden" name="run_at" data-sched-run-at/>
+							</div>
+							<div class="col-auto">or in</div>
+							<div class="col-auto">
+								<input id="sched-hours" name="delay_hours" type="number" min="0" class="form-control" style="width:5.5rem" placeholder="hours"/>
+							</div>
+							<div class="col-auto">
+								<input id="sched-minutes" name="delay_minutes" type="number" min="0" class="form-control" style="width:5.5rem" placeholder="min"/>
+							</div>
+						</div>
+						<div class="form-text">Optional. Applies to Execute (queued jobs), not Execute Immediate. Leave blank to run as soon as possible.</div>
+					</div>
+				</div>
+				<div class="mb-3">
+					<button
+						id="btn-immediate"
+						type="button"
+						class="btn btn-primary m-1"
+						hx-post="/run/immediate"
+						hx-target="#output"
+						hx-swap="innerHTML"
+					>Execute Immediate</button>
+					<button
+						type="button"
+						class="btn btn-primary m-1"
+						hx-post="/run/queue"
+						hx-target="#queued"
+						hx-swap="innerHTML"
+					>Execute</button>
+				</div>
+				<div id="queued"></div>
+			</form>
+		}
+		@Card("Execution Output") {
+			<div id="output" class="text-muted">Run a tool to see its output here.</div>
+		}
+	}
+}
+
+// ToolParams renders the input fields for a tool's parameters.
+templ ToolParams(tool toolmanager.Tool, conns []queue.Connection) {
+	if tool.SubmitProtected() {
+		<div class="row mb-3">
+			<label for="tool-password" class="col-sm-2 col-form-label">Tool password</label>
+			<div class="col-sm-10">
+				<input id="tool-password" name="tool_password" type="password" class="form-control" style="max-width: 20rem" autocomplete="off" required/>
+				<div class="form-text">This tool requires its submission password to run.</div>
+			</div>
+		</div>
+	}
+	for _, p := range tool.ToolParameters {
+		<div class="row mb-3">
+			<label for={ "arg-" + p.ParamName } class="col-sm-2 col-form-label">{ p.ParamLabel }</label>
+			<div class="col-sm-10">
+				if p.ParamType == "connection" {
+					<select id={ "arg-" + p.ParamName } name={ "arg." + p.ParamName } class="form-select" required>
+						if len(connectionsFor(conns, p.ParamDriver)) == 0 {
+							<option value="">No matching connections</option>
+						}
+						for _, c := range connectionsFor(conns, p.ParamDriver) {
+							<option value={ c.Name }>{ c.Name } ({ driverLabel(c.Driver) })</option>
+						}
+					</select>
+					if len(connectionsFor(conns, p.ParamDriver)) == 0 {
+						<div class="form-text">Add one under <a href="/connections">Connections</a>.</div>
+					}
+				} else if len(p.ParamOptions) == 0 {
+					<input id={ "arg-" + p.ParamName } name={ "arg." + p.ParamName } class="form-control" placeholder={ envPlaceholder(p) }/>
+				} else {
+					<select id={ "arg-" + p.ParamName } name={ "arg." + p.ParamName } class="form-select">
+						for _, o := range sortedOptions(p.ParamOptions) {
+							<option value={ o.Key }>{ o.Title }</option>
+						}
+					</select>
+				}
+			</div>
+		</div>
+	}
+}
+
+templ QueuedBanner(id string, runAt *time.Time) {
+	<div class="alert alert-success">
+		if runAt != nil {
+			Job scheduled for
+			@localTime(*runAt)
+			. Your job # is
+		} else {
+			Job queued. Your job # is
+		}
+		<strong class="user-select-all">{ id }</strong>
+		&mdash;
+		<a class="alert-link" href={ templ.URL("/jobs/" + id) }>watch the output</a>
+	</div>
+}

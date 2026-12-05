@@ -1,0 +1,4 @@
+title: Quack Quack Quack
+sql: SELECT 'Quack' AS duck_speak, NOW() as dt
+connection: localduck
+tool_parameters: []

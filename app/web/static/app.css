@@ -1,0 +1,13 @@
+/* Job output: preserve whitespace (aligned tables, psql output); scroll rather than wrap */
+.job-output {
+  min-height: 6rem;
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre; /* tables must not wrap; long lines scroll sideways */
+}
+.out-line { min-height: 1.5em; }
+textarea[data-tab-indent] { tab-size: 2; white-space: pre; overflow-x: auto; }
+
+/* SQL/MongoDB result tables rendered from the text output */
+.out-table { white-space: normal; margin: .25rem 0; }
+.out-table td, .out-table th { white-space: pre; }

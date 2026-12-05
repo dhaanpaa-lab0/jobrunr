@@ -1,0 +1,8 @@
+# Copy to jobrunr.yaml (or .json / .toml) next to the binary, or point at any
+# file with `jobrunr --config /path/to/file.yaml`.
+# Flags, JOBRUNR_* environment variables and .env all override this file.
+
+brand: Job Runner      # JOBRUNR_BRAND / --brand
+port: 8089             # JOBRUNR_PORT / --port
+workers: 4             # JOBRUNR_WORKERS / --workers
+retention_days: 30     # JOBRUNR_RETENTION_DAYS / --retention-days (0 keeps everything)

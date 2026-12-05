@@ -1,0 +1,149 @@
+package web
+
+import "nexussds.com/jobrunr/app/queue"
+
+// ConnectionForm is the add/edit form model; passwords are never filled in.
+type ConnectionForm struct {
+	Editing     bool
+	Name        string
+	Driver      string
+	Host        string
+	Port        string
+	Database    string
+	User        string
+	SSLMode     string
+	PasswordSet bool
+	OSAuth      bool
+	AuthSource  string
+}
+
+templ ConnectionsPage(conns []queue.Connection, f ConnectionForm, notice string) {
+	@Layout("connections", "Connections") {
+		@Card("Database Connections") {
+			<p class="text-muted">
+				Stored connections are used by SQL tools (PostgreSQL, MariaDB, MongoDB and DuckDB) (see <a href="/tools">Tool Files</a>). Passwords are kept
+				in the server's database file and are never displayed again.
+			</p>
+			if notice != "" {
+				@Alert("success", notice)
+			}
+			<form class="row g-2 mb-4" hx-post="/connections" hx-swap="none">
+				<div class="col-md-3">
+					<label class="form-label" for="c-name">Name</label>
+					<input
+						id="c-name"
+						name="name"
+						value={ f.Name }
+						class="form-control"
+						required
+						maxlength="64"
+						pattern="[A-Za-z0-9_.\-]{1,64}"
+						readonly?={ f.Editing }
+						placeholder="prod-db"
+					/>
+				</div>
+				<div class="col-md-2">
+					<label class="form-label" for="c-driver">Type</label>
+					<select id="c-driver" name="driver" class="form-select">
+						<option value="postgres" selected?={ f.Driver != "mariadb" && f.Driver != "mongodb" && f.Driver != "duckdb" }>PostgreSQL</option>
+						<option value="mariadb" selected?={ f.Driver == "mariadb" }>MariaDB</option>
+						<option value="mongodb" selected?={ f.Driver == "mongodb" }>MongoDB</option>
+						<option value="duckdb" selected?={ f.Driver == "duckdb" }>DuckDB</option>
+					</select>
+				</div>
+				<div class="col-md-3">
+					<label class="form-label" for="c-host">Host</label>
+					<input id="c-host" name="host" value={ f.Host } class="form-control" placeholder="localhost (blank = local socket with OS user)"/>
+				</div>
+				<div class="col-md-2">
+					<label class="form-label" for="c-port">Port</label>
+					<input id="c-port" name="port" value={ f.Port } class="form-control" inputmode="numeric" pattern="[0-9]{0,5}" placeholder="5432 / 3306"/>
+				</div>
+				<div class="col-md-4">
+					<label class="form-label" for="c-db">Database</label>
+					<input id="c-db" name="database" value={ f.Database } class="form-control" required placeholder="postgres  |  DuckDB: /path/to/file.duckdb or :memory:"/>
+				</div>
+				<div class="col-md-3">
+					<label class="form-label" for="c-user">User</label>
+					<input id="c-user" name="user" value={ f.User } class="form-control" autocomplete="off" placeholder="(not used with OS user)"/>
+				</div>
+				<div class="col-md-3">
+					<label class="form-label" for="c-pass">Password</label>
+					<input
+						id="c-pass"
+						type="password"
+						name="password"
+						class="form-control"
+						autocomplete="new-password"
+						placeholder={ passwordPlaceholder(f) }
+					/>
+				</div>
+				<div class="col-md-3">
+					<label class="form-label" for="c-ssl">SSL mode</label>
+					<select id="c-ssl" name="sslmode" class="form-select">
+						for _, m := range sslModeOptions() {
+							<option value={ m } selected?={ m == f.SSLMode }>{ m }</option>
+						}
+					</select>
+				</div>
+				<div class="col-md-3">
+					<label class="form-label" for="c-authsrc">Auth database <span class="text-muted">(MongoDB)</span></label>
+					<input id="c-authsrc" name="auth_source" value={ f.AuthSource } class="form-control" placeholder="admin"/>
+				</div>
+				<div class="col-12">
+					<div class="form-check">
+						<input id="c-os" type="checkbox" name="os_auth" value="1" class="form-check-input" checked?={ f.OSAuth }/>
+						<label class="form-check-label" for="c-os">
+							Log in as the user the server runs as, without a password (PostgreSQL peer / MariaDB unix_socket auth; not for MongoDB;
+							leave Host blank to use the local socket)
+						</label>
+					</div>
+				</div>
+				<div class="col-md-3 d-flex align-items-end gap-2">
+					<button type="submit" class="btn btn-primary">
+						if f.Editing {
+							Update
+						} else {
+							Save
+						}
+					</button>
+					if f.Editing {
+						<a class="btn btn-secondary" href="/connections">Cancel</a>
+					}
+				</div>
+			</form>
+			<div class="table-responsive">
+				<table class="table table-hover align-middle">
+					<thead>
+						<tr><th>Name</th><th>Type</th><th>Server</th><th>Database</th><th>User</th><th></th></tr>
+					</thead>
+					<tbody>
+						if len(conns) == 0 {
+							<tr><td colspan="6" class="text-muted">No connections yet.</td></tr>
+						}
+						for _, c := range conns {
+							<tr>
+								<td><code>{ c.Name }</code></td>
+								<td>{ driverLabel(c.Driver) }</td>
+								<td>{ connAddress(c) }</td>
+								<td>{ c.Database }</td>
+								<td>{ connUser(c) }</td>
+								<td class="text-end text-nowrap">
+									<a class="btn btn-sm btn-outline-primary me-1" href={ templ.URL("/connections?edit=" + c.Name) }>Edit</a>
+									<button
+										type="button"
+										class="btn btn-sm btn-outline-danger"
+										hx-delete={ "/connections/" + c.Name }
+										hx-confirm={ "Delete connection \"" + c.Name + "\"?" }
+										hx-target="closest tr"
+										hx-swap="outerHTML"
+									>Delete</button>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	}
+}

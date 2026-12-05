@@ -1,0 +1,5 @@
+title: List Temp Files
+script: |-
+    echo "pinging $serverIP"
+    ping -c 10 $serverIP
+tool_parameters: []

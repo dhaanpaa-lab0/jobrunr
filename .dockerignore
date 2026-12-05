@@ -7,10 +7,6 @@ deploy/
 jobrunr
 jobrunr-*
 
-# Node.js
-web/node_modules
-web/dist
-
 # Logs
 *.log
 log/
@@ -27,4 +23,17 @@ tmp/
 .DS_Store
 
 # Go build cache
-.cache/
+.cache/data
+
+# Environment files may contain secrets and are supplied at runtime
+.env
+.env.*
+
+# Local config files are supplied at runtime (mount one, or use env vars)
+jobrunr.yaml
+jobrunr.yml
+jobrunr.json
+jobrunr.toml
+
+# CSV results are runtime data
+output/

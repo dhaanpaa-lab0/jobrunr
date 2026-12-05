@@ -1,0 +1,6 @@
+title: List Postgres Connections
+script: |-
+    psql postgres -c "SELECT pid, datname, usename, application_name, client_addr, state, query
+    FROM pg_stat_activity
+    WHERE backend_type = 'client backend';" -w
+tool_parameters: []

@@ -1,0 +1,15 @@
+title: MariaDB - List Tables
+# Pick the stored MariaDB connection when running (add them under Connections).
+connection: "{{.db}}"
+sql: |-
+    SELECT table_name AS `table`, table_rows AS approx_rows,
+           ROUND((data_length + index_length) / 1024 / 1024, 2) AS size_mb
+    FROM information_schema.tables
+    WHERE table_schema = DATABASE()
+    ORDER BY table_name;
+tool_parameters:
+  - param_name: db
+    param_label: Connection
+    param_type: connection
+    param_driver: mariadb
+    param_options: {}

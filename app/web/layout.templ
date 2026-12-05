@@ -1,0 +1,90 @@
+package web
+
+import "nexussds.com/jobrunr/app/config"
+
+// Layout is the page shell. All pages are full documents; htmx boosts links
+// and forms so navigation swaps only the body.
+templ Layout(active, title string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ pageTitle(title) }</title>
+			<link rel="stylesheet" href="/static/bootstrap.css"/>
+			<link rel="stylesheet" href="/static/app.css"/>
+			<script src="/static/htmx.min.js"></script>
+			<script src="/static/htmx-ext-sse.min.js"></script>
+			<script src="/static/app.js" defer></script>
+			<script src="/static/alpine.min.js" defer></script>
+		</head>
+		<body hx-boost="true" hx-ext="sse">
+			@navbar(active)
+			<div class="container">
+				<div id="flash"></div>
+				{ children... }
+			</div>
+		</body>
+	</html>
+}
+
+templ navbar(active string) {
+	<nav class="navbar navbar-expand-lg bg-primary mb-4" data-bs-theme="dark" x-data="{ open: false }">
+		<div class="container-fluid">
+			<a class="navbar-brand fw-bold" href="/">{ config.Brand() }</a>
+			<button
+				class="navbar-toggler"
+				type="button"
+				aria-controls="mainNav"
+				aria-label="Toggle navigation"
+				x-bind:aria-expanded="open"
+				x-on:click="open = !open"
+			>
+				<span class="navbar-toggler-icon"></span>
+			</button>
+			<div class="collapse navbar-collapse" id="mainNav" x-bind:class="{ 'show': open }">
+				<ul class="navbar-nav me-auto">
+					<li class="nav-item">
+						<a class={ "nav-link", templ.KV("active", active == "history") } href="/">History</a>
+					</li>
+					<li class="nav-item">
+						<a class={ "nav-link", templ.KV("active", active == "run") } href="/run">Runner</a>
+					</li>
+					<li class="nav-item">
+						<a class={ "nav-link", templ.KV("active", active == "settings") } href="/settings">Settings</a>
+					</li>
+					<li class="nav-item">
+						<a class={ "nav-link", templ.KV("active", active == "connections") } href="/connections">Connections</a>
+					</li>
+					<li class="nav-item">
+						<a class={ "nav-link", templ.KV("active", active == "tools") } href="/tools">Tool Files</a>
+					</li>
+					<li class="nav-item">
+						<a class={ "nav-link", templ.KV("active", active == "files") } href="/files">Output Files</a>
+					</li>
+				</ul>
+				<form class="d-flex" role="search" action="/jobs" method="get">
+					<input class="form-control me-2" type="search" name="id" maxlength="7" placeholder="Job #" aria-label="Job number" required/>
+					<button class="btn btn-light" type="submit">Watch</button>
+				</form>
+			</div>
+		</div>
+	</nav>
+}
+
+// Card is a titled Bootstrap card.
+templ Card(title string) {
+	<div class="card mb-4">
+		if title != "" {
+			<div class="card-header"><h5 class="mb-0">{ title }</h5></div>
+		}
+		<div class="card-body">
+			{ children... }
+		</div>
+	</div>
+}
+
+// Alert is a dismissible-less Bootstrap alert; kind is success, danger, info...
+templ Alert(kind, msg string) {
+	<div class={ "alert", "alert-" + kind }>{ msg }</div>
+}

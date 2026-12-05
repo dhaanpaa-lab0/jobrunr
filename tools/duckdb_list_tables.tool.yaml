@@ -1,0 +1,10 @@
+title: DuckDB - List Tables
+sql: SHOW TABLES;
+connection: '{{.db}}'
+submit_password_hash: $2a$10$WO9RZKYLYNTAXL7XDvaZD.LcrqIkPIvSrOK0GjTCYEDQU0mgvYzfm
+tool_parameters:
+    - param_name: db
+      param_label: Connection
+      param_options: {}
+      param_type: connection
+      param_driver: duckdb

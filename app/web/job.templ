@@ -1,0 +1,45 @@
+package web
+
+import "nexussds.com/jobrunr/app/queue"
+
+templ statusBadge(status string) {
+	<span class={ "badge", badgeClass(status) }>{ status }</span>
+}
+
+// OutputPane shows a status badge and live output fed by an SSE stream. The
+// stream sends "status" and "line" events and finally "done".
+templ OutputPane(streamURL, status string) {
+	<div hx-ext="sse" sse-connect={ streamURL } sse-close="done">
+		<div class="mb-2">
+			Status:
+			<span sse-swap="status">@statusBadge(status)</span>
+		</div>
+		<div class="job-output border rounded p-2 bg-light font-monospace" sse-swap="line" hx-swap="beforeend"></div>
+		<div sse-swap="csv"></div>
+	</div>
+}
+
+templ JobPage(job queue.Job) {
+	@Layout("run", "Job "+job.ID) {
+		@Card("Job " + job.ID) {
+			<dl class="row mb-3">
+				<dt class="col-sm-2">Tool</dt>
+				<dd class="col-sm-10">{ job.Tool }</dd>
+				<dt class="col-sm-2">Command</dt>
+				<dd class="col-sm-10"><code title={ job.Command }>{ commandSummary(job) }</code></dd>
+				<dt class="col-sm-2">Queued</dt>
+				<dd class="col-sm-10">@localTime(job.Created)</dd>
+			</dl>
+			@OutputPane("/jobs/"+job.ID+"/stream", job.Status)
+		}
+	}
+}
+
+templ JobNotFoundPage(id string) {
+	@Layout("run", "Job not found") {
+		@Card("Job not found") {
+			<p>No job <code>{ id }</code> exists. It may have been pruned or never been queued.</p>
+			<a class="btn btn-primary" href="/">Back to history</a>
+		}
+	}
+}

@@ -1,0 +1,337 @@
+package web
+
+import "nexussds.com/jobrunr/app/backend/toolmanager"
+
+// ToolForm is the editable model of a tool file.
+type ToolForm struct {
+	Name    string
+	New     bool
+	Title   string
+	Command string
+	Script  string
+	Shell   string
+	Timeout string
+	DisableImmediate bool
+	CSV              bool // SQL tools: also save results as CSV
+	SubmitProtected  bool // the tool already has a submission password
+	Mode    string // "command", "script", "sql" or "lua"
+	SQL     string
+	Lua     string
+	Connection string
+	// Connections are the stored connection names offered as suggestions.
+	Connections []string
+	Params  []ParamForm
+}
+
+// ParamForm is one parameter row; Options holds "value=label" lines.
+type ParamForm struct {
+	Name    string `json:"name"`
+	Label   string `json:"label"`
+	Options string `json:"options"`
+	Type    string `json:"type"`   // "" (text/dropdown) or "connection"
+	Driver  string `json:"driver"` // connection type only: limit to one driver
+}
+
+templ ToolsPage(files []toolmanager.ToolFile, notice string) {
+	@Layout("tools", "Tool Files") {
+		@Card("Tool Files") {
+			if notice != "" {
+				@Alert("success", notice)
+			}
+			<a class="btn btn-primary mb-3" href="/tools/new">New tool file</a>
+			if len(files) == 0 {
+				<p class="text-muted">No tool files found.</p>
+			} else {
+				<div class="table-responsive">
+					<table class="table table-hover align-middle">
+						<thead>
+							<tr><th>File</th><th>Title</th><th>Command</th><th></th></tr>
+						</thead>
+						<tbody>
+							for _, f := range files {
+								<tr>
+									<td><code>{ f.Name }.tool.yaml</code></td>
+									<td>{ f.Title }</td>
+									<td>
+										if f.Lua != "" {
+											<span class="badge bg-success me-1">lua</span>
+											<code title={ f.Lua }>{ scriptSummary(f.Lua) }</code>
+										} else if f.SQL != "" {
+											<span class="badge bg-info me-1">sql</span>
+											<code title={ f.SQL }>{ scriptSummary(f.SQL) }</code>
+										} else if f.Script != "" {
+											<span class="badge bg-secondary me-1">script</span>
+											<code title={ f.Script }>{ scriptSummary(f.Script) }</code>
+										} else {
+											<code>{ f.Command }</code>
+										}
+									</td>
+									<td class="text-end text-nowrap">
+										<a class="btn btn-sm btn-primary me-1" href={ templ.URL("/tools/" + f.Name + "/edit") }>Edit</a>
+										<button
+											type="button"
+											class="btn btn-sm btn-outline-danger"
+											hx-delete={ "/tools/" + f.Name }
+											hx-confirm={ "Delete " + f.Name + ".tool.yaml? This cannot be undone." }
+											hx-target="closest tr"
+											hx-swap="outerHTML"
+										>Delete</button>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		}
+	}
+}
+
+templ ToolFormPage(f ToolForm) {
+	@Layout("tools", "Tool Files") {
+		@Card(toolFormHeading(f)) {
+			<form
+				x-data="toolForm"
+				data-init={ toolFormInit(f) }
+				if f.New {
+					hx-post="/tools"
+				} else {
+					hx-put={ "/tools/" + f.Name }
+				}
+				hx-swap="none"
+			>
+				<div class="mb-3">
+					<label class="form-label" for="tf-name">File name</label>
+					<div class="input-group">
+						<input
+							id="tf-name"
+							name="name"
+							value={ f.Name }
+							class="form-control"
+							disabled?={ !f.New }
+							required
+							maxlength="64"
+							pattern="[A-Za-z0-9_\-]{1,64}"
+							placeholder="run_ping"
+						/>
+						<span class="input-group-text">.tool.yaml</span>
+					</div>
+					<div class="form-text">Letters, digits, '_' and '-'. The name (upper-cased) is the tool's ID.</div>
+				</div>
+				<div class="mb-3">
+					<label class="form-label" for="tf-title">Title</label>
+					<input id="tf-title" name="title" value={ f.Title } class="form-control" required placeholder="Ping another IP"/>
+				</div>
+				<div class="mb-3">
+					<div class="btn-group mb-2" role="group" aria-label="Tool type">
+						<input id="tf-mode-cmd" type="radio" name="mode" value="command" class="btn-check" x-model="mode"/>
+						<label class="btn btn-outline-primary" for="tf-mode-cmd">Command</label>
+						<input id="tf-mode-script" type="radio" name="mode" value="script" class="btn-check" x-model="mode"/>
+						<label class="btn btn-outline-primary" for="tf-mode-script">Script</label>
+						<input id="tf-mode-sql" type="radio" name="mode" value="sql" class="btn-check" x-model="mode"/>
+						<label class="btn btn-outline-primary" for="tf-mode-sql">SQL</label>
+						<input id="tf-mode-lua" type="radio" name="mode" value="lua" class="btn-check" x-model="mode"/>
+						<label class="btn btn-outline-primary" for="tf-mode-lua">Lua</label>
+					</div>
+					<div x-show="mode === 'command'">
+						<label class="form-label d-block" for="tf-cmd">Command</label>
+						<input
+							id="tf-cmd"
+							name="command"
+							value={ f.Command }
+							class="form-control font-monospace"
+							x-bind:required="mode === 'command'"
+							placeholder={ "ping -c {{.pingCount}} {{.serverIP}}" }
+						/>
+						<div class="form-text">
+							Run directly (no shell). Use <code>{ "{{.param_name}}" }</code> to insert a parameter value, and
+							<code>{ "{{.global.KEY}}" }</code> to insert a global setting.
+						</div>
+					</div>
+					<div x-show="mode === 'script'">
+						<label class="form-label d-block" for="tf-script">Script</label>
+						<textarea
+							id="tf-script"
+							name="script"
+							class="form-control font-monospace"
+							rows="14"
+							spellcheck="false"
+							wrap="off"
+							data-tab-indent
+							x-bind:required="mode === 'script'"
+							placeholder={ "set -e\necho \"Pinging $serverIP\"\nping -c 3 \"$serverIP\"" }
+						>{ f.Script }</textarea>
+						<div class="form-text">
+							Runs with <code>&lt;shell&gt; -c</code>; stdout and stderr stream to the output, and the exit status
+							decides whether the job succeeds. Parameters are available as environment variables
+							(<code>$serverIP</code>) and global settings as <code>$GLOBAL_&lt;KEY&gt;</code>; prefer these over
+							<code>{ "{{.param}}" }</code>, or quote with <code>{ "{{.param | sh}}" }</code>.
+						</div>
+						<div class="mt-2" style="max-width: 20rem">
+							<label class="form-label" for="tf-shell">Shell</label>
+							<input id="tf-shell" name="shell" value={ f.Shell } class="form-control font-monospace" maxlength="64" placeholder="sh (default)"/>
+						</div>
+					</div>
+					<div x-show="mode === 'lua'">
+						<label class="form-label d-block" for="tf-lua">Lua script</label>
+						<textarea
+							id="tf-lua"
+							name="lua"
+							class="form-control font-monospace"
+							rows="14"
+							spellcheck="false"
+							wrap="off"
+							data-tab-indent
+							x-bind:required="mode === 'lua'"
+							placeholder={ "for i = 1, tonumber(args.count) do\n  print(\"Hello \" .. args.name .. \" #\" .. i)\nend" }
+						>{ f.Lua }</textarea>
+						<div class="form-text">
+							Runs in an embedded Lua 5.1 interpreter (no shell needed). Parameters are in the <code>args</code> table
+							(<code>args.serverIP</code>) and global settings in <code>global</code> (<code>global.SITE</code>); values are data,
+							not template text, so they cannot inject code. Output with <code>print(...)</code> or <code>printf(fmt, ...)</code>;
+							<code>sleep(seconds)</code>, <code>env("NAME")</code> and <code>os.time()</code> are available, along with the
+							<code>string</code>, <code>table</code> and <code>math</code> libraries. There is no file, network or process access.
+							An uncaught error fails the job.
+						</div>
+					</div>
+					<div x-show="mode === 'sql'">
+						<div style="max-width: 24rem" class="mb-3">
+							<label class="form-label" for="tf-conn">Connection</label>
+							<input
+								id="tf-conn"
+								name="connection"
+								value={ f.Connection }
+								list="tf-conn-list"
+								class="form-control font-monospace"
+								x-bind:required="mode === 'sql'"
+								placeholder={ "name, or {{.param}}" }
+							/>
+							<datalist id="tf-conn-list">
+								for _, n := range f.Connections {
+									<option value={ n }></option>
+								}
+							</datalist>
+							<div class="form-text">
+								A stored connection (see <a href="/connections">Connections</a>), or a parameter such as
+								<code>{ "{{.db}}" }</code> to choose it when running.
+							</div>
+						</div>
+						<label class="form-label d-block" for="tf-sql">SQL</label>
+						<textarea
+							id="tf-sql"
+							name="sql"
+							class="form-control font-monospace"
+							rows="14"
+							spellcheck="false"
+							wrap="off"
+							data-tab-indent
+							x-bind:required="mode === 'sql'"
+							placeholder={ "SELECT * FROM pg_stat_activity WHERE datname = {{.db | sqlq}};" }
+						>{ f.SQL }</textarea>
+						<div class="form-text">
+							A PostgreSQL or MariaDB script (the stored connection's type decides; for a MongoDB connection enter JSON, e.g. <code>{ `{"collection":"orders","pipeline":[{"$match":{"customer":{{.c | sqlq}}}}]}` }</code>, where <code>sqlq</code> inserts a JSON string); statements are separated by <code>;</code>.
+							PostgreSQL scripts run as one transaction; MariaDB statements run in order and stop at the first error. Queries (<code>SELECT</code>, <code>VALUES</code>, <code>... RETURNING</code>) print as a table,
+							other statements print their result (e.g. <code>INSERT 0 1</code> or <code>OK, 1 row affected</code>). Insert parameters with
+							<code>{ "{{.param | sqlq}}" }</code> (quoted value) or <code>{ "{{.param | sqlid}}" }</code> (quoted identifier);
+							a bare <code>{ "{{.param}}" }</code> is pasted in unquoted.
+						</div>
+						<div class="form-check mt-3">
+							<input id="tf-csv" type="checkbox" name="csv" value="1" class="form-check-input" checked?={ f.CSV }/>
+							<label class="form-check-label" for="tf-csv">Also save results as CSV</label>
+							<div class="form-text">Every result set is written in full (not limited to 1000 rows) to the server's <code>output/</code> folder and offered as a download on the job page and at <code>/api/jobs/:id/csv</code>.</div>
+						</div>
+					</div>
+				</div>
+				<div class="mb-3" style="max-width: 20rem">
+					<label class="form-label" for="tf-timeout">Timeout (optional)</label>
+					<input id="tf-timeout" name="timeout" value={ f.Timeout } class="form-control" placeholder="e.g. 30s or 5m"/>
+					<div class="form-text">Stops the process (and its children) after this long. Empty means no limit.</div>
+				</div>
+				<div class="form-check mb-3">
+					<input id="tf-noimm" type="checkbox" name="disable_immediate" value="1" class="form-check-input" checked?={ f.DisableImmediate }/>
+					<label class="form-check-label" for="tf-noimm">Disable "Execute Immediate" (this tool can only be queued)</label>
+				</div>
+				<div class="mb-3" style="max-width: 24rem">
+					<label class="form-label" for="tf-submit-pw">
+						Submission password (optional)
+						if f.SubmitProtected {
+							<span class="badge bg-dark ms-1">set</span>
+						}
+					</label>
+					<input
+						id="tf-submit-pw"
+						name="submit_password"
+						type="password"
+						class="form-control"
+						autocomplete="new-password"
+						minlength="6"
+						maxlength="72"
+						if f.SubmitProtected {
+							placeholder="leave blank to keep the current password"
+						} else {
+							placeholder="none: anyone can run this tool"
+						}
+					/>
+					if f.SubmitProtected {
+						<div class="form-check mt-1">
+							<input id="tf-clear-pw" type="checkbox" name="clear_submit_password" value="1" class="form-check-input"/>
+							<label class="form-check-label" for="tf-clear-pw">Remove the password</label>
+						</div>
+					}
+					<div class="form-text">6-72 characters, stored as a bcrypt hash in the tool file. Running this tool (Execute, Execute Immediate or <code>POST /api/jobs</code>) then requires it.</div>
+				</div>
+				<h6>Parameters</h6>
+				<template x-for="(p, i) in params" x-bind:key="i">
+					<div class="row g-2 mb-2">
+						<div class="col-md-2">
+							<input
+								name="param_name"
+								x-model="p.name"
+								class="form-control font-monospace"
+								placeholder="Name (e.g. serverIP)"
+								pattern="[A-Za-z_][A-Za-z0-9_]*"
+								required
+								aria-label="Parameter name"
+							/>
+						</div>
+						<div class="col-md-2">
+							<input name="param_label" x-model="p.label" class="form-control" placeholder="Label" aria-label="Parameter label"/>
+						</div>
+						<div class="col-md-2">
+							<select name="param_type" x-model="p.type" class="form-select" aria-label="Parameter type">
+								<option value="">Text / options</option>
+								<option value="connection">DB connection</option>
+							</select>
+						</div>
+						<div class="col-md-4">
+							<textarea
+								name="param_options"
+								x-model="p.options"
+								x-show="p.type !== 'connection'"
+								class="form-control font-monospace"
+								rows="2"
+								placeholder="Dropdown options, one value=label per line (empty = free text)"
+								aria-label="Parameter options"
+							></textarea>
+							<select name="param_driver" x-model="p.driver" x-show="p.type === 'connection'" class="form-select" aria-label="Connection type filter">
+								<option value="">Any connection type</option>
+								<option value="postgres">PostgreSQL only</option>
+								<option value="mariadb">MariaDB only</option>
+								<option value="mongodb">MongoDB only</option>
+								<option value="duckdb">DuckDB only</option>
+							</select>
+						</div>
+						<div class="col-md-2">
+							<button type="button" class="btn btn-outline-danger w-100" x-on:click="removeParam(i)">Remove</button>
+						</div>
+					</div>
+				</template>
+				<button type="button" class="btn btn-outline-secondary btn-sm mb-3" x-on:click="addParam()">+ Add parameter</button>
+				<div class="d-flex gap-2">
+					<button type="submit" class="btn btn-primary">Save</button>
+					<a class="btn btn-secondary" href="/tools">Cancel</a>
+				</div>
+			</form>
+		}
+	}
+}

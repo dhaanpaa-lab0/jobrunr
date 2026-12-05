@@ -1,0 +1,14 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="jobrunr" type="GoApplicationRunConfiguration" factoryName="Go Application">
+    <module name="jobrunr" />
+    <working_directory value="$PROJECT_DIR$" />
+    <go_parameters value="-o ./tmp/jobrunr-goland" />
+    <kind value="PACKAGE" />
+    <package value="nexussds.com/jobrunr" />
+    <directory value="$PROJECT_DIR$" />
+    <filePath value="$PROJECT_DIR$/main.go" />
+    <method v="2">
+      <option name="RunConfigurationTask" enabled="true" run_configuration_name="templ generate" run_configuration_type="ShConfigurationType" />
+    </method>
+  </configuration>
+</component>

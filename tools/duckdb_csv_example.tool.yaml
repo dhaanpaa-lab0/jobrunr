@@ -1,0 +1,12 @@
+title: DuckDB - Numbers as CSV
+# csv: true also saves every result set to output/<job>.csv (download link on the job page).
+connection: "{{.db}}"
+csv: true
+sql: |-
+    SELECT i AS id, 'row ' || i AS label FROM range(2000) t(i);
+tool_parameters:
+  - param_name: db
+    param_label: Connection
+    param_type: connection
+    param_driver: duckdb
+    param_options: {}

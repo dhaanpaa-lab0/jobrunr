@@ -3,6 +3,10 @@ version: '3'
 
 vars:
   APP: jobrunr
+  MONGO_NAME: jobrunr-mongo
+  MONGO_PORT: 27017
+  MONGO_USER: root
+  MONGO_PASSWORD: example
 
 tasks:
   default:
@@ -15,31 +19,35 @@ tasks:
     cmds:
       - rm -rfv ./deploy
 
+  generate:
+    desc: Generate Go code from the templ templates
+    cmds:
+      - go tool templ generate
+
   build-common:
-    desc: Build the web UI and stage tools into deploy
-    deps: [clean]
+    desc: Generate templates and stage tools into deploy
+    deps: [clean, generate]
     cmds:
       - mkdir -p deploy
-      - cd ./web && npm run build
       - cp -Rv ./tools ./deploy
 
   build-arm-macos:
     desc: Build darwin/arm64 binary
     cmds:
       - task: build-common
-      - GOOS=darwin GOARCH=arm64 go build -o ./deploy/{{.APP}}-darwin-arm64
+      - CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -o ./deploy/{{.APP}}-darwin-arm64
 
   build-arm-linux:
     desc: Build linux/arm64 binary
     cmds:
       - task: build-common
-      - GOOS=linux GOARCH=arm64 go build -o ./deploy/{{.APP}}-linux-arm64
+      - CGO_ENABLED=1 GOOS=linux GOARCH=arm64 go build -o ./deploy/{{.APP}}-linux-arm64
 
   build-amd64-linux:
     desc: Build linux/amd64 binary
     cmds:
       - task: build-common
-      - GOOS=linux GOARCH=amd64 go build -o ./deploy/{{.APP}}-linux-amd64
+      - CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -o ./deploy/{{.APP}}-linux-amd64
 
   build-all:
     desc: Build all platform binaries
@@ -83,33 +91,13 @@ tasks:
       - docker buildx inspect --bootstrap
       - docker buildx build --platform linux/amd64,linux/arm64 -t {{.TAG}} --push .
 
-  dev-install:
-    desc: Install web dependencies if missing
-    dir: web
-    status:
-      - test -d node_modules
+  dev-templ:
+    desc: Regenerate Go code whenever a .templ file changes
     cmds:
-      - npm install
+      - go tool templ generate --watch
 
-  dev-web:
-    desc: Run the Vite dev server (hot reload UI)
-    dir: web
-    deps: [dev-install]
-    cmds:
-      - npm run dev
-
-  dev-dist:
-    desc: Build the web UI once if web/dist is missing (required by go:embed)
-    dir: web
-    deps: [dev-install]
-    status:
-      - test -f dist/index.html
-    cmds:
-      - npm run build
-
-  dev-api:
-    desc: Build and run the Go backend for the current OS (uses air if installed)
-    deps: [dev-dist]
+  dev-server:
+    desc: Run the backend, rebuilding on change (uses air if installed)
     cmds:
       - |
         if command -v air >/dev/null 2>&1; then
@@ -119,5 +107,81 @@ tasks:
         fi
 
   dev:
-    desc: Build and run everything in dev mode on the current OS (backend + web UI)
-    deps: [dev-api, dev-web]
+    desc: Run in dev mode on the current OS (templ watch + live-reloading backend)
+    deps: [generate]
+    cmds:
+      - task: dev-parallel
+
+  dev-parallel:
+    internal: true
+    deps: [dev-templ, dev-server]
+
+  mem:
+    desc: "Show memory usage of the running jobrunr (override: task mem PORT=8089, or DOCKER=<container>)"
+    vars:
+      PORT: '{{.PORT | default "8089"}}'
+    cmds:
+      - |
+        if [ -n "{{.DOCKER}}" ]; then
+          docker stats --no-stream --format 'container={{"{{.Name}}"}}  mem={{"{{.MemUsage}}"}} ({{"{{.MemPerc}}"}})  cpu={{"{{.CPUPerc}}"}}' "{{.DOCKER}}"
+          exit 0
+        fi
+        # The process listening on the web port (works under `air`/`go run` too).
+        pid=$(lsof -nP -iTCP:{{.PORT}} -sTCP:LISTEN -t 2>/dev/null | head -n1)
+        [ -z "$pid" ] && pid=$(pgrep -x {{.APP}} | head -n1)
+        if [ -z "$pid" ]; then
+          echo "jobrunr is not running (nothing listening on port {{.PORT}})" >&2
+          exit 1
+        fi
+        echo "jobrunr pid $pid (RSS/VSZ in MB)"
+        ps -o pid=,etime=,%cpu=,%mem=,rss=,vsz=,command= -p "$pid" |
+          awk '{printf "  pid=%s uptime=%s cpu=%s%% mem=%s%% rss=%.1f vsz=%.1f  %s\n", $1,$2,$3,$4,$5/1024,$6/1024,$7}'
+        # Running jobs are child processes; include them in the total.
+        kids=$(pgrep -P "$pid" | tr '\n' ' ')
+        total=$(ps -o rss= -p "$pid" $kids 2>/dev/null | awk '{s+=$1} END {printf "%.1f", s/1024}')
+        echo "  child processes: $(echo $kids | wc -w | tr -d ' ')   total RSS incl. children: ${total} MB"
+
+  test:
+    desc: Generate templates and run all Go tests
+    deps: [generate]
+    cmds:
+      - go test ./...
+
+  mongo-up:
+    desc: "Start an example MongoDB 8 container with sample data (override the port: task mongo-up MONGO_PORT=27018)"
+    status:
+      - docker inspect -f '{{"{{.State.Running}}"}}' {{.MONGO_NAME}} 2>/dev/null | grep -q true
+    cmds:
+      - docker rm -f {{.MONGO_NAME}} >/dev/null 2>&1 || true
+      - >-
+        docker run -d --name {{.MONGO_NAME}} -p 127.0.0.1:{{.MONGO_PORT}}:27017
+        -e MONGO_INITDB_ROOT_USERNAME={{.MONGO_USER}} -e MONGO_INITDB_ROOT_PASSWORD={{.MONGO_PASSWORD}}
+        mongo:8
+      - |
+        echo "Waiting for MongoDB..."
+        for i in $(seq 1 60); do
+          docker exec {{.MONGO_NAME}} mongosh -u {{.MONGO_USER}} -p {{.MONGO_PASSWORD}} --quiet --eval 'db.adminCommand({ping:1}).ok' 2>/dev/null | grep -q 1 && break
+          sleep 1
+        done
+      - >-
+        docker exec {{.MONGO_NAME}} mongosh -u {{.MONGO_USER}} -p {{.MONGO_PASSWORD}} --quiet --eval
+        'db.getSiblingDB("shop").orders.insertMany([
+        {customer:"ann",total:10,tags:["a"]},{customer:"bob",total:25},
+        {customer:"ann",total:5.5,when:new Date("2026-01-02")}]).acknowledged'
+      - |
+        echo
+        echo "MongoDB 8 is running. Add a connection under Connections (/connections):"
+        echo "  Type: MongoDB   Host: localhost   Port: {{.MONGO_PORT}}   Database: shop"
+        echo "  User: {{.MONGO_USER}}   Password: {{.MONGO_PASSWORD}}   Auth database: admin"
+        echo "Then run the 'MongoDB - Orders per Customer' tool. Stop it with: task mongo-down"
+
+  mongo-shell:
+    desc: Open mongosh in the example MongoDB container
+    interactive: true
+    cmds:
+      - docker exec -it {{.MONGO_NAME}} mongosh -u {{.MONGO_USER}} -p {{.MONGO_PASSWORD}} shop
+
+  mongo-down:
+    desc: Stop and remove the example MongoDB container (its data goes with it)
+    cmds:
+      - docker rm -f {{.MONGO_NAME}}

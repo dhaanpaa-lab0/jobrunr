@@ -1,0 +1,13 @@
+# https://github.com/air-verse/air - live reload for `task dev`
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  # templ regenerates *_templ.go (task dev also runs `templ generate --watch`)
+  pre_cmd = ["go tool templ generate"]
+  cmd = "go build -o ./tmp/main ."
+  bin = "./tmp/main"
+  include_ext = ["go", "templ"]
+  exclude_regex = ["_test\\.go"]
+  exclude_dir = ["tmp", "deploy", "data", "log", "tools", "node_modules"]
+  delay = 500
