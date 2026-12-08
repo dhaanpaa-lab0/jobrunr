@@ -16,7 +16,7 @@ func (t *Tool) IsSQL() bool { return strings.TrimSpace(t.SQL) != "" }
 
 // sqlLiteral quotes a value as a SQL string literal: {{.name | sqlq}} gives
 // 'O”Brien'. Use it for every parameter placed into a statement.
-func sqlLiteral(v interface{}) (string, error) {
+func sqlLiteral(v any) (string, error) {
 	s := fmt.Sprint(v)
 	if strings.ContainsRune(s, 0) {
 		return "", errors.New("value contains a NUL character")
@@ -31,7 +31,7 @@ func sqlLiteral(v interface{}) (string, error) {
 
 // sqliteLiteral quotes a value as a SQLite string literal. Backslash is an
 // ordinary character there (no E” strings), so only quotes are doubled.
-func sqliteLiteral(v interface{}) (string, error) {
+func sqliteLiteral(v any) (string, error) {
 	s := fmt.Sprint(v)
 	if strings.ContainsRune(s, 0) {
 		return "", errors.New("value contains a NUL character")
@@ -41,7 +41,7 @@ func sqliteLiteral(v interface{}) (string, error) {
 
 // mariaLiteral quotes a value as a MariaDB string literal. Backslash is an
 // escape character there, so it is doubled along with the quote.
-func mariaLiteral(v interface{}) (string, error) {
+func mariaLiteral(v any) (string, error) {
 	s := fmt.Sprint(v)
 	if strings.ContainsRune(s, 0) {
 		return "", errors.New("value contains a NUL character")
@@ -50,7 +50,7 @@ func mariaLiteral(v interface{}) (string, error) {
 }
 
 // mariaIdent quotes a value as a MariaDB identifier using backticks.
-func mariaIdent(v interface{}) (string, error) {
+func mariaIdent(v any) (string, error) {
 	s := fmt.Sprint(v)
 	if s == "" || strings.ContainsRune(s, 0) {
 		return "", errors.New("invalid identifier")
@@ -60,7 +60,7 @@ func mariaIdent(v interface{}) (string, error) {
 
 // jsonLiteral quotes a value as a JSON string: {{.name | jsonq}} gives "O'Brien".
 // MongoDB scripts are JSON, so sqlq and sqlid behave like jsonq there.
-func jsonLiteral(v interface{}) (string, error) {
+func jsonLiteral(v any) (string, error) {
 	b, err := json.Marshal(fmt.Sprint(v))
 	if err != nil {
 		return "", err
@@ -69,7 +69,7 @@ func jsonLiteral(v interface{}) (string, error) {
 }
 
 // sqlIdent quotes a value as a SQL identifier: {{.table | sqlid}} gives "my ""t""" (backticks on MariaDB).
-func sqlIdent(v interface{}) (string, error) {
+func sqlIdent(v any) (string, error) {
 	s := fmt.Sprint(v)
 	if s == "" || strings.ContainsRune(s, 0) {
 		return "", errors.New("invalid identifier")
@@ -85,7 +85,7 @@ type ConnectionResolver func(name string) ([]string, error)
 // templates over the parameters and globals, like commands. Insert values with
 // {{.p | sqlq}} (string literal) or {{.p | sqlid}} (identifier); a bare
 // {{.p}} is pasted in as-is.
-func (t *Tool) RenderSQL(args map[string]interface{}, globals map[string]string, resolve ConnectionResolver) (Rendered, error) {
+func (t *Tool) RenderSQL(args map[string]any, globals map[string]string, resolve ConnectionResolver) (Rendered, error) {
 	if t.fileErr != nil {
 		return Rendered{}, t.fileErr
 	}

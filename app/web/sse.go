@@ -22,7 +22,7 @@ func (s *sseStream) event(name, data string) error {
 	if _, err := s.w.WriteString("event: " + name + "\n"); err != nil {
 		return err
 	}
-	for _, line := range strings.Split(data, "\n") {
+	for line := range strings.SplitSeq(data, "\n") {
 		if _, err := s.w.WriteString("data: " + line + "\n"); err != nil {
 			return err
 		}

@@ -55,12 +55,18 @@ func (e *EventScript) check(name string) error {
 	return nil
 }
 
-// validateHooks checks both event scripts of a tool.
+// validateHooks checks the event scripts of a tool.
 func (t *Tool) validateHooks() error {
 	if err := t.Before.check("before"); err != nil {
 		return errors.Join(ErrInvalidTool, err)
 	}
 	if err := t.After.check("after"); err != nil {
+		return errors.Join(ErrInvalidTool, err)
+	}
+	if err := t.BeforeFile.check("before_file"); err != nil {
+		return errors.Join(ErrInvalidTool, err)
+	}
+	if err := t.AfterFile.check("after_file"); err != nil {
 		return errors.Join(ErrInvalidTool, err)
 	}
 	return nil
@@ -71,16 +77,46 @@ func (t *Tool) validateHooks() error {
 func (t *Tool) UsesEmbeddedScripts() bool {
 	return t.IsLua() || t.IsJS() ||
 		(!t.Before.Empty() && t.Before.Lang != queue.HookBash) ||
-		(!t.After.Empty() && t.After.Lang != queue.HookBash)
+		(!t.After.Empty() && t.After.Lang != queue.HookBash) ||
+		(!t.BeforeFile.Empty() && t.BeforeFile.Lang != queue.HookBash) ||
+		(!t.AfterFile.Empty() && t.AfterFile.Lang != queue.HookBash)
 }
 
 // RenderHooks builds the before and after event scripts for a job. extraEnv is
 // added to the Lua/JavaScript ones (the stored embedded connections). Like the
 // tool's own Lua and JavaScript, the scripts are not templates: values reach
 // them as data. Either result is nil when that script is not configured.
-func (t *Tool) RenderHooks(args map[string]interface{}, globals map[string]string, extraEnv []string) (before, after *queue.Hook, err error) {
+func (t *Tool) RenderHooks(args map[string]any, globals map[string]string, extraEnv []string) (before, after *queue.Hook, err error) {
+	build, err := t.hookBuilder(args, globals, extraEnv)
+	if err != nil {
+		return nil, nil, err
+	}
+	return build(t.Before), build(t.After), nil
+}
+
+// RenderBeforeFile builds the script that runs before each CSV file is created
+// in the output folder (nil when not configured). See RenderHooks.
+func (t *Tool) RenderBeforeFile(args map[string]any, globals map[string]string, extraEnv []string) (*queue.Hook, error) {
+	build, err := t.hookBuilder(args, globals, extraEnv)
+	if err != nil {
+		return nil, err
+	}
+	return build(t.BeforeFile), nil
+}
+
+// RenderAfterFile builds the script that runs after each CSV file is created
+// in the output folder (nil when not configured). See RenderHooks.
+func (t *Tool) RenderAfterFile(args map[string]any, globals map[string]string, extraEnv []string) (*queue.Hook, error) {
+	build, err := t.hookBuilder(args, globals, extraEnv)
+	if err != nil {
+		return nil, err
+	}
+	return build(t.AfterFile), nil
+}
+
+func (t *Tool) hookBuilder(args map[string]any, globals map[string]string, extraEnv []string) (func(EventScript) *queue.Hook, error) {
 	if t.fileErr != nil {
-		return nil, nil, t.fileErr
+		return nil, t.fileErr
 	}
 	args = t.withEnvDefaults(args, os.LookupEnv)
 	strArgs := make(map[string]string, len(args))
@@ -90,7 +126,7 @@ func (t *Tool) RenderHooks(args map[string]interface{}, globals map[string]strin
 	if globals == nil {
 		globals = map[string]string{}
 	}
-	build := func(e EventScript) *queue.Hook {
+	return func(e EventScript) *queue.Hook {
 		if e.Empty() {
 			return nil
 		}
@@ -99,6 +135,5 @@ func (t *Tool) RenderHooks(args map[string]interface{}, globals map[string]strin
 			h.Env = extraEnv
 		}
 		return h
-	}
-	return build(t.Before), build(t.After), nil
+	}, nil
 }

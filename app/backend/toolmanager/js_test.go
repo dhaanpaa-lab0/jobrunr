@@ -12,7 +12,7 @@ import (
 func TestRenderJSEndToEnd(t *testing.T) {
 	storefs.Dir = t.TempDir()
 	tool := &Tool{Title: "t", JS: `fs.writeFile("o.txt", args.who); console.log(fs.readFile("o.txt") + " on " + global.SITE)`}
-	r, err := tool.Render(map[string]interface{}{"who": `x"); process.exit() //`}, map[string]string{"SITE": "hq"})
+	r, err := tool.Render(map[string]any{"who": `x"); process.exit() //`}, map[string]string{"SITE": "hq"})
 	if err != nil || r.Shell != queue.ShellJS {
 		t.Fatalf("%+v %v", r, err)
 	}

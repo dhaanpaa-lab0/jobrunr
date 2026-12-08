@@ -56,7 +56,7 @@ func TestExternalScriptFiles(t *testing.T) {
 	if err := WriteToolFile("js", Tool{Title: "J", JSFile: "scripts/t.js"}, true); err != nil {
 		t.Fatal(err)
 	}
-	r, err = GetTool("js").Render(map[string]interface{}{"x": "hey"}, nil)
+	r, err = GetTool("js").Render(map[string]any{"x": "hey"}, nil)
 	var out []string
 	if err == nil {
 		err, _ = queue.ExecInProcess(context.Background(), r.Shell, r.Command, r.Env, func(l string) { out = append(out, l) })

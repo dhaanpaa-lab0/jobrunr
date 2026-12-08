@@ -1,0 +1,7 @@
+before:
+    lang: bash
+    script: |-
+        echo "$event Event"
+        echo "$tool_name Tool Name"
+        echo "$job_id JOb id"
+        echo "$job_status Status"

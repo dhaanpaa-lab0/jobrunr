@@ -3,6 +3,7 @@ package sqlrun
 import (
 	"context"
 	"encoding/csv"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -80,5 +81,62 @@ func TestCSVDeletedWhenJobFails(t *testing.T) {
 	}
 	if m, _ := filepath.Glob(filepath.Join(dir, "*")); len(m) != 0 {
 		t.Fatalf("files left behind: %v", m)
+	}
+}
+
+func TestCSVBeforeFile(t *testing.T) {
+	s := func(v string) *string { return &v }
+	run := func(hook func(CSVFile, func(string)) error) (*CSVOutput, string, error) {
+		dir := t.TempDir()
+		c := NewCSVOutput(dir, "job")
+		c.BeforeFile = hook
+		c.begin([]string{"a"})
+		c.row([]*string{s("1")})
+		_, _, err := c.end(func(string) {})
+		return c, dir, err
+	}
+
+	var got CSVFile
+	_, dir, err := run(func(f CSVFile, _ func(string)) error {
+		got = f
+		if _, err := os.Stat(filepath.Join(filepath.Dir(f.Path), f.Name)); err == nil {
+			t.Error("final file exists before the hook ran")
+		}
+		return nil
+	})
+	if err != nil || got.Name != "job.csv" || got.Rows != 1 {
+		t.Fatalf("hook ok: err=%v file=%+v", err, got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "job.csv")); err != nil {
+		t.Errorf("file not created after hook: %v", err)
+	}
+
+	_, dir, err = run(func(CSVFile, func(string)) error { return errors.New("nope") })
+	if err == nil {
+		t.Fatal("expected the hook error")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("rejected file left behind: %v", entries)
+	}
+}
+
+func TestCSVAfterFile(t *testing.T) {
+	dir := t.TempDir()
+	c := NewCSVOutput(dir, "job")
+	var got CSVFile
+	c.AfterFile = func(f CSVFile, _ func(string)) {
+		got = f
+		if _, err := os.Stat(f.Path); err != nil {
+			t.Errorf("file should exist when the hook runs: %v", err)
+		}
+	}
+	v := "1"
+	c.begin([]string{"a"})
+	c.row([]*string{&v})
+	if _, _, err := c.end(func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "job.csv" || got.Rows != 1 || got.Path != filepath.Join(dir, "job.csv") {
+		t.Errorf("hook got %+v", got)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -77,9 +78,7 @@ func (m *mockIdP) sign(aud, nonce string, extra map[string]any) string {
 	if nonce != "" {
 		c["nonce"] = nonce
 	}
-	for k, v := range extra {
-		c[k] = v
-	}
+	maps.Copy(c, extra)
 	tok, err := jwt.Signed(sig).Claims(c).Serialize()
 	if err != nil {
 		m.t.Fatal(err)
@@ -287,9 +286,7 @@ func (m *mockIdP) signHS256(secret []byte, aud, nonce string, extra map[string]a
 	if nonce != "" {
 		c["nonce"] = nonce
 	}
-	for k, v := range extra {
-		c[k] = v
-	}
+	maps.Copy(c, extra)
 	tok, err := jwt.Signed(sig).Claims(c).Serialize()
 	if err != nil {
 		m.t.Fatal(err)

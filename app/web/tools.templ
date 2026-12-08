@@ -21,7 +21,7 @@ type ToolForm struct {
 	JS      string
 	Connection string
 	// Before and After are the event scripts run around the tool.
-	Before, After toolmanager.EventScript
+	Before, After, BeforeFile, AfterFile toolmanager.EventScript
 	// Connections are the stored connection names offered as suggestions.
 	Connections []string
 	Params  []ParamForm
@@ -300,6 +300,8 @@ templ ToolFormPage(f ToolForm) {
 					</div>
 				</div>
 				@eventScriptField("before", "Before script (optional)", f.Before, "Runs before the tool. If it fails, the tool is not run and the job fails.")
+				@eventScriptField("onfile", "Before file script (optional)", f.BeforeFile, "SQL and MongoDB tools with CSV output: runs before each CSV file is created in the output folder. Gets file_name, file_path (the finished data, which it may inspect or rewrite) and file_rows. If it fails, the file is discarded and the job fails.")
+				@eventScriptField("afterfile", "After file script (optional)", f.AfterFile, "SQL and MongoDB tools with CSV output: runs after each CSV file has been created in the output folder. Gets file_name, file_path (the file in the output folder) and file_rows. If it fails, the error is added to the output but the file and the job's status stay as they were.")
 				@eventScriptField("after", "After script (optional)", f.After, "Runs after the tool, also when it failed, and also gets job_status (complete or failed). If it fails, the error is added to the output but the job's status stays as it was.")
 				<div class="mb-3" style="max-width: 20rem">
 					<label class="form-label" for="tf-timeout">Timeout (optional)</label>

@@ -14,7 +14,7 @@ func (t *Tool) IsJS() bool { return strings.TrimSpace(t.JS) != "" }
 
 // renderJS builds a JavaScript job. The script is not a template: values reach
 // it as data in the `args` and `global` objects, so they can never alter the code.
-func (t *Tool) renderJS(args map[string]interface{}, globals map[string]string) (Rendered, error) {
+func (t *Tool) renderJS(args map[string]any, globals map[string]string) (Rendered, error) {
 	if t.Command != "" || strings.TrimSpace(t.Script) != "" || t.IsSQL() || t.IsLua() {
 		return Rendered{}, fmt.Errorf("tool %q defines a JavaScript script together with a command, script, SQL or Lua; use only one", t.Title)
 	}

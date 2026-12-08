@@ -430,11 +430,53 @@ Lua and JS event scripts also get `json`/`JSON`, `http`, `fs` and `db`. Details:
 - Each script gets the tool's `timeout` on its own. The scripts run in the same
   worker as the job and are not shown in the job API (`env` and hooks stay private).
 
+### Before and after file scripts
+
+SQL and MongoDB tools with [CSV output](#csv-output) can also run a script around
+**each CSV file** that is created in the output folder, using `before_file:` and
+`after_file:` (the **Before file script** / **After file script** sections of the
+tool editor). They take the same fields as the other event scripts (`lang`,
+`script` or `file`):
+
+```yaml
+csv: true
+before_file:
+  lang: bash
+  script: |
+    # check the finished data before it appears in the output folder
+    [ "$file_rows" -gt 0 ] || { echo "empty result"; exit 1; }
+after_file:
+  lang: js
+  file: scripts/upload.js
+```
+
+They get the variables above (`event` is `before_file` or `after_file`;
+`job_status` is empty) plus:
+
+| Available in the script | bash         | Lua / JavaScript |
+|-------------------------|--------------|------------------|
+| file name in the output folder, e.g. `k3x9a0q.csv` | `$file_name` | `file_name` |
+| path of the file (see below) | `$file_path` | `file_path`  |
+| number of data rows     | `$file_rows` | `file_rows`      |
+
+- **`before_file`** runs once a result set is complete but before the file exists in
+  the output folder. `file_path` is the finished data in a hidden `.part` file, which
+  the script may inspect or rewrite. If the script fails, the file is discarded and
+  the job fails.
+- **`after_file`** runs once the file exists; `file_path` is the file in the output
+  folder. If it fails, the error is added to the output but the file and the job's
+  status stay as they are. Every `after_file` script runs even if one fails.
+- Output lines are marked `[before_file]` / `[after_file]`. Each script gets the
+  tool's `timeout` on its own.
+- Both apply to queued jobs and immediate runs, and do nothing for tools without
+  `csv: true`. If a job fails later (for example on a second result set), the files it
+  already created are still deleted, even though their `after_file` script ran.
+
 ### Global before and after scripts
 
 To run a script around **every** tool (audit logging, notifications, ...), use the
 **Global Hooks** page (`/hooks`), or create `global_hooks.yaml` in the tools folder
-by hand. It has the same `before:` / `after:`
+by hand. It has the same `before:` / `after:` / `before_file:` / `after_file:`
 fields as a tool (`lang`, `script` or `file`) and the scripts get the same
 variables:
 
@@ -448,14 +490,16 @@ after:
 ```
 
 Order: global before, tool before, the tool, tool after, global after; output is
-marked `[global before]` / `[global after]`. A failing global before script fails
+marked `[global before]` / `[global after]`. For each CSV file the order is global
+`before_file`, tool `before_file`, (file created), tool `after_file`, global
+`after_file`, marked `[global before_file]` / `[global after_file]`. A failing global before script fails
 the job without running the tool, and a failing after script is reported without
 changing the job's status. A broken `global_hooks.yaml` (or script file) makes
 new jobs fail with the reason instead of running without the scripts. The file
 is read each time a job is queued, so edits apply immediately (jobs already
 queued keep the scripts they were queued with). It can also be managed through
 the API: `GET /api/global_hooks` and `PUT /api/global_hooks` with
-`{"before": {"lang": "lua", "script": "..."}, "after": {...}}` (an empty script
+`{"before": {"lang": "lua", "script": "..."}, "after": {...}, "before_file": {...}, "after_file": {...}}` (an empty script
 removes it).
 
 ## SQL tools (PostgreSQL, MariaDB, MongoDB, SQLite and DuckDB)
@@ -535,7 +579,8 @@ tool editor) to also keep the results as CSV. Each result set is written **in fu
 (not cut at 1000 rows or 80 characters; `NULL` is an empty field) as
 `output/<job number>.csv` on the server, with a second result set in
 `<job number>_2.csv` and so on. Files are only kept for successful jobs, and are
-deleted with the job when history is pruned.
+deleted with the job when history is pruned. Scripts can run before and after each
+file is created; see [Before and after file scripts](#before-and-after-file-scripts).
 
 - **Web UI:** when the job finishes, **Download CSV** buttons appear under its output,
   for both **Execute** and **Execute Immediate** (immediate runs are saved as

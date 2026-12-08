@@ -126,7 +126,7 @@ func (r *outputRenderer) finish(footer string) string {
 // columnWidths reads the display width of each column from a "+----+---+" line.
 func columnWidths(sep string) []int {
 	var w []int
-	for _, seg := range strings.Split(strings.Trim(sep, "+"), "+") {
+	for seg := range strings.SplitSeq(strings.Trim(sep, "+"), "+") {
 		w = append(w, len(seg)-2) // one space of padding on each side
 	}
 	return w

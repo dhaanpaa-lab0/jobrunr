@@ -8,13 +8,13 @@ import (
 func TestGetParsedCommand(t *testing.T) {
 	tool := &Tool{Command: "ping -c {{.count}} {{.global.SERVER_IP}}"}
 
-	got, err := tool.GetParsedCommand(map[string]interface{}{"count": "2"}, map[string]string{"SERVER_IP": "10.0.0.1"})
+	got, err := tool.GetParsedCommand(map[string]any{"count": "2"}, map[string]string{"SERVER_IP": "10.0.0.1"})
 	if err != nil || got != "ping -c 2 10.0.0.1" {
 		t.Fatalf("got %q, %v", got, err)
 	}
 
 	// missing global and missing arg must fail rather than run a bad command
-	if _, err := tool.GetParsedCommand(map[string]interface{}{"count": "2"}, nil); err == nil {
+	if _, err := tool.GetParsedCommand(map[string]any{"count": "2"}, nil); err == nil {
 		t.Fatal("expected error for missing global")
 	}
 	if _, err := tool.GetParsedCommand(nil, map[string]string{"SERVER_IP": "x"}); err == nil {
@@ -22,7 +22,7 @@ func TestGetParsedCommand(t *testing.T) {
 	}
 
 	// user args cannot shadow the reserved "global" name
-	got, err = tool.GetParsedCommand(map[string]interface{}{"count": "1", "global": "evil"}, map[string]string{"SERVER_IP": "good"})
+	got, err = tool.GetParsedCommand(map[string]any{"count": "1", "global": "evil"}, map[string]string{"SERVER_IP": "good"})
 	if err != nil || got != "ping -c 1 good" {
 		t.Fatalf("got %q, %v", got, err)
 	}
@@ -34,7 +34,7 @@ func TestGetParsedCommand(t *testing.T) {
 
 func TestRenderScript(t *testing.T) {
 	tool := &Tool{Title: "s", Shell: "bash", Script: "echo {{.name | sh}}\necho \"$name\" $GLOBAL_SITE_NAME\n"}
-	r, err := tool.Render(map[string]interface{}{"name": "it's; rm -rf /", "bad-name": "x"}, map[string]string{"site.name": "HQ"})
+	r, err := tool.Render(map[string]any{"name": "it's; rm -rf /", "bad-name": "x"}, map[string]string{"site.name": "HQ"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestRenderEnvParameter(t *testing.T) {
 		},
 	}
 
-	for name, args := range map[string]map[string]interface{}{
+	for name, args := range map[string]map[string]any{
 		"missing": {},
 		"blank":   {"host": "  "},
 	} {
@@ -108,11 +108,11 @@ func TestRenderEnvParameter(t *testing.T) {
 	}
 
 	// an explicit value wins, and the caller's map is untouched
-	args := map[string]interface{}{"host": "typed"}
+	args := map[string]any{"host": "typed"}
 	if r, err := tool.Render(args, nil); err != nil || r.Command != "ping typed" {
 		t.Fatalf("got %q, %v", r.Command, err)
 	}
-	blank := map[string]interface{}{"host": ""}
+	blank := map[string]any{"host": ""}
 	_, _ = tool.Render(blank, nil)
 	if blank["host"] != "" {
 		t.Fatal("args mutated")
@@ -132,7 +132,7 @@ func TestRenderEnvParameter(t *testing.T) {
 func TestTemplateEnv(t *testing.T) {
 	t.Setenv("JOBRUNR_TEST_API", "api.example")
 	tool := &Tool{Title: "e", Command: "curl {{.env.JOBRUNR_TEST_API}}/{{.path}}"}
-	r, err := tool.Render(map[string]interface{}{"path": "x", "env": "evil"}, nil)
+	r, err := tool.Render(map[string]any{"path": "x", "env": "evil"}, nil)
 	if err != nil || r.Command != "curl api.example/x" {
 		t.Fatalf("got %q, %v", r.Command, err)
 	}

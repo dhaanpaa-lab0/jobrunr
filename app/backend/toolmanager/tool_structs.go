@@ -2,6 +2,7 @@ package toolmanager
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"sort"
@@ -41,10 +42,18 @@ type Tool struct {
 	JSFile     string `yaml:"js_file,omitempty" json:"js_file,omitempty"`
 	// Before and After are optional scripts (bash, js or lua) that run around
 	// the tool's own script. See EventScript.
-	Before  EventScript `yaml:"before,omitempty" json:"before,omitempty"`
-	After   EventScript `yaml:"after,omitempty" json:"after,omitempty"`
-	fileErr error       // problem reading a script file; reported by Render
-	Timeout string      `yaml:"timeout,omitempty" json:"timeout"` // e.g. "30s", "5m"; empty = no limit
+	Before EventScript `yaml:"before,omitempty" json:"before,omitempty"`
+	After  EventScript `yaml:"after,omitempty" json:"after,omitempty"`
+	// BeforeFile runs before each CSV file is created in the output folder
+	// (SQL/MongoDB tools with csv enabled). If it fails, the file is discarded
+	// and the job fails. It also gets file_name, file_path and file_rows.
+	BeforeFile EventScript `yaml:"before_file,omitempty" json:"before_file,omitempty"`
+	// AfterFile runs after each CSV file has been created in the output folder.
+	// If it fails, the error is added to the output but the file and the job's
+	// status stay as they were. It gets file_name, file_path and file_rows.
+	AfterFile EventScript `yaml:"after_file,omitempty" json:"after_file,omitempty"`
+	fileErr   error       // problem reading a script file; reported by Render
+	Timeout   string      `yaml:"timeout,omitempty" json:"timeout"` // e.g. "30s", "5m"; empty = no limit
 	// DisableImmediate hides "Execute Immediate" for this tool: it can only be
 	// queued (and the server refuses immediate runs of it).
 	DisableImmediate bool `yaml:"disable_immediate,omitempty" json:"disable_immediate,omitempty"`
@@ -93,6 +102,11 @@ type Rendered struct {
 	// Before and After are the event scripts to run, in order: global before,
 	// tool before; tool after, global after. Attached by backend.RenderCommand.
 	Before, After []queue.Hook
+	// BeforeFile are the scripts run before each CSV file is created: global,
+	// then tool.
+	BeforeFile []queue.Hook
+	// AfterFile are the scripts run after each CSV file is created: tool, then global.
+	AfterFile []queue.Hook
 	// ToolName is the tool's ID (its upper-cased name), given to event scripts
 	// as tool_name. Set by the caller for immediate runs; queued jobs carry it already.
 	ToolName string
@@ -109,7 +123,7 @@ var (
 
 // shellQuote quotes a value for safe use as a single word in a POSIX shell
 // script: {{.host | sh}}.
-func shellQuote(v interface{}) string {
+func shellQuote(v any) string {
 	return "'" + strings.ReplaceAll(fmt.Sprint(v), "'", `'\''`) + "'"
 }
 
@@ -132,7 +146,7 @@ func (t *Tool) timeoutDuration() (time.Duration, error) {
 // Parameters are also exported to the process environment under their own name
 // (when it is a valid identifier) and global settings as GLOBAL_<KEY>, which is
 // the injection-safe way to use them in scripts: "$serverIP".
-func (t *Tool) Render(args map[string]interface{}, globals map[string]string) (Rendered, error) {
+func (t *Tool) Render(args map[string]any, globals map[string]string) (Rendered, error) {
 	if t.fileErr != nil {
 		return Rendered{}, t.fileErr
 	}
@@ -194,8 +208,8 @@ func (t *Tool) Render(args map[string]interface{}, globals map[string]string) (R
 // has no (or an empty) value filled from the environment. Variables that are
 // unset or empty leave the parameter untouched, so the usual "missing value"
 // error still applies. The input map is not modified.
-func (t *Tool) withEnvDefaults(args map[string]interface{}, lookup func(string) (string, bool)) map[string]interface{} {
-	var out map[string]interface{}
+func (t *Tool) withEnvDefaults(args map[string]any, lookup func(string) (string, bool)) map[string]any {
+	var out map[string]any
 	for _, p := range t.ToolParameters {
 		env := strings.TrimSpace(p.ParamEnv)
 		if env == "" || p.ParamName == GlobalsKey || p.ParamName == EnvKey {
@@ -209,10 +223,8 @@ func (t *Tool) withEnvDefaults(args map[string]interface{}, lookup func(string) 
 			continue
 		}
 		if out == nil {
-			out = make(map[string]interface{}, len(args)+1)
-			for k, v := range args {
-				out[k] = v
-			}
+			out = make(map[string]any, len(args)+1)
+			maps.Copy(out, args)
 		}
 		out[p.ParamName] = val
 	}
@@ -226,31 +238,27 @@ func (t *Tool) withEnvDefaults(args map[string]interface{}, lookup func(string) 
 // plus the global settings (under .global). It returns an error, rather than
 // running a half-rendered command, if the template is invalid or references a
 // value that does not exist.
-func (t *Tool) GetParsedCommand(args map[string]interface{}, globals map[string]string) (string, error) {
+func (t *Tool) GetParsedCommand(args map[string]any, globals map[string]string) (string, error) {
 	return renderTemplate(t.Command, args, globals)
 }
 
-func renderTemplate(text string, args map[string]interface{}, globals map[string]string) (string, error) {
+func renderTemplate(text string, args map[string]any, globals map[string]string) (string, error) {
 	return renderTemplateFuncs(text, args, globals, nil)
 }
 
 // renderTemplateFuncs is renderTemplate with extra template functions that
 // override the defaults (used to quote SQL for a specific database).
-func renderTemplateFuncs(text string, args map[string]interface{}, globals map[string]string, funcs template.FuncMap) (string, error) {
+func renderTemplateFuncs(text string, args map[string]any, globals map[string]string, funcs template.FuncMap) (string, error) {
 	fm := template.FuncMap{"sh": shellQuote, "sqlq": sqlLiteral, "sqlid": sqlIdent, "jsonq": jsonLiteral}
-	for k, v := range funcs {
-		fm[k] = v
-	}
+	maps.Copy(fm, funcs)
 	tmpl, err := template.New("command").Funcs(fm).
 		Option("missingkey=error").Parse(text)
 	if err != nil {
 		return "", fmt.Errorf("invalid command template: %w", err)
 	}
 
-	data := make(map[string]interface{}, len(args)+1)
-	for k, v := range args {
-		data[k] = v
-	}
+	data := make(map[string]any, len(args)+1)
+	maps.Copy(data, args)
 	if globals == nil {
 		globals = map[string]string{}
 	}

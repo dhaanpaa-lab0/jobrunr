@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -82,10 +83,8 @@ func (o OIDCConfig) ScopeList() []string {
 	if len(f) == 0 {
 		f = strings.Fields(DefaultScopes)
 	}
-	for _, s := range f {
-		if s == oidc.ScopeOpenID {
-			return f
-		}
+	if slices.Contains(f, oidc.ScopeOpenID) {
+		return f
 	}
 	return append([]string{oidc.ScopeOpenID}, f...)
 }

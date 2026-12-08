@@ -84,7 +84,7 @@ func Run(ctx context.Context, script string, in Input, emit func(string)) error 
 
 	// Nothing but what is set up below: no require, no process; the network only through http.
 	out := func(s string) {
-		for _, line := range strings.Split(strings.TrimSuffix(s, "\n"), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSuffix(s, "\n"), "\n") {
 			emit(line)
 		}
 	}
@@ -96,7 +96,7 @@ func Run(ctx context.Context, script string, in Input, emit func(string)) error 
 		out(strings.Join(parts, " "))
 		return goja.Undefined()
 	}
-	set := func(o *goja.Object, name string, v interface{}) {
+	set := func(o *goja.Object, name string, v any) {
 		if err := o.Set(name, v); err != nil {
 			panic(err)
 		}
@@ -179,7 +179,7 @@ func display(v goja.Value) string {
 func newFS(vm *goja.Runtime, st *storefs.Store) *goja.Object {
 	o := vm.NewObject()
 	fail := func(err error) { panic(vm.NewGoError(err)) }
-	set := func(name string, fn interface{}) {
+	set := func(name string, fn any) {
 		if err := o.Set(name, fn); err != nil {
 			panic(err)
 		}
@@ -318,7 +318,7 @@ func newHTTP(ctx context.Context, vm *goja.Runtime) *goja.Object {
 			fail(fmt.Errorf("http.%s: %w", strings.ToLower(method), err))
 		}
 		r := vm.NewObject()
-		for k, v := range map[string]interface{}{"status": resp.Status, "ok": resp.OK, "body": resp.Body, "headers": resp.Headers} {
+		for k, v := range map[string]any{"status": resp.Status, "ok": resp.OK, "body": resp.Body, "headers": resp.Headers} {
 			if err := r.Set(k, v); err != nil {
 				panic(err)
 			}

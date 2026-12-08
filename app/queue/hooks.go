@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"nexussds.com/jobrunr/app/jsrun"
 	"nexussds.com/jobrunr/app/luarun"
+	"nexussds.com/jobrunr/app/sqlrun"
 )
 
 // Languages an event script (a Hook) can be written in.
@@ -31,6 +33,14 @@ type Hook struct {
 	Env    []string          `json:"env,omitempty"`    // extra entries; lists the usable database connections
 }
 
+// EventBeforeFile is the event that runs before a CSV file is created in the
+// output folder.
+const EventBeforeFile = "before_file"
+
+// EventAfterFile is the event that runs after a CSV file has been created in
+// the output folder.
+const EventAfterFile = "after_file"
+
 // HookEvent says which run a hook belongs to. JobStatus is only known for the
 // "after" event (the job's final status, complete or failed); it is empty for
 // "before".
@@ -39,6 +49,12 @@ type HookEvent struct {
 	ToolName  string
 	JobID     string
 	JobStatus string
+
+	// Only for the "before_file" event, which runs before each CSV file is
+	// created in the output folder.
+	FileName string // final name in the output folder
+	FilePath string // where the finished data is now (a hidden .part file)
+	FileRows int
 }
 
 var (
@@ -48,7 +64,11 @@ var (
 
 // vars are the values a hook script is given by name.
 func (e HookEvent) vars() map[string]string {
-	return map[string]string{"event": e.Name, "tool_name": e.ToolName, "job_id": e.JobID, "job_status": e.JobStatus}
+	v := map[string]string{"event": e.Name, "tool_name": e.ToolName, "job_id": e.JobID, "job_status": e.JobStatus}
+	if e.Name == EventBeforeFile || e.Name == EventAfterFile {
+		v["file_name"], v["file_path"], v["file_rows"] = e.FileName, e.FilePath, strconv.Itoa(e.FileRows)
+	}
+	return v
 }
 
 // RunHook runs the hook and emits its output line by line. A script error is
@@ -107,7 +127,7 @@ func RunHook(ctx context.Context, h Hook, ev HookEvent, emit func(string)) error
 
 // RunHookSteps runs hooks for a job in order, each with its own timeout
 // (0 = none), prefixing every output line with "[<label>] ". The first error is
-// returned, ready to show to the user. A "before" event stops at the first
+// returned, ready to show to the user. A "before" or "before_file" event stops at the first
 // failure; an "after" event runs them all, so every script gets to report.
 func RunHookSteps(hooks []Hook, ev HookEvent, timeout time.Duration, emit func(string)) error {
 	var first error
@@ -130,7 +150,7 @@ func RunHookSteps(hooks []Hook, ev HookEvent, timeout time.Duration, emit func(s
 			err = fmt.Errorf("%s script failed: %w", label, err)
 		}
 		if err != nil {
-			if ev.Name == "before" {
+			if ev.Name != "after" && ev.Name != EventAfterFile {
 				return err
 			}
 			if first == nil {
@@ -140,4 +160,29 @@ func RunHookSteps(hooks []Hook, ev HookEvent, timeout time.Duration, emit func(s
 		}
 	}
 	return first
+}
+
+// BeforeFileFunc returns the function for sqlrun.CSVOutput.BeforeFile that runs
+// the hooks before a CSV file is created, or nil when there are none.
+func BeforeFileFunc(hooks []Hook, toolName, jobID string, timeout time.Duration) func(sqlrun.CSVFile, func(string)) error {
+	if len(hooks) == 0 {
+		return nil
+	}
+	return func(f sqlrun.CSVFile, emit func(string)) error {
+		ev := HookEvent{Name: EventBeforeFile, ToolName: toolName, JobID: jobID, FileName: f.Name, FilePath: f.Path, FileRows: f.Rows}
+		return RunHookSteps(hooks, ev, timeout, emit)
+	}
+}
+
+// AfterFileFunc returns the function for sqlrun.CSVOutput.AfterFile that runs
+// the hooks after a CSV file is created, or nil when there are none. A failure
+// is written to the job's output; the file stays.
+func AfterFileFunc(hooks []Hook, toolName, jobID string, timeout time.Duration) func(sqlrun.CSVFile, func(string)) {
+	if len(hooks) == 0 {
+		return nil
+	}
+	return func(f sqlrun.CSVFile, emit func(string)) {
+		ev := HookEvent{Name: EventAfterFile, ToolName: toolName, JobID: jobID, FileName: f.Name, FilePath: f.Path, FileRows: f.Rows}
+		_ = RunHookSteps(hooks, ev, timeout, emit) // reports its own errors
+	}
 }

@@ -326,7 +326,7 @@ func claim(claims map[string]any, path string) any {
 		return v
 	}
 	var cur any = claims
-	for _, part := range strings.Split(path, ".") {
+	for part := range strings.SplitSeq(path, ".") {
 		m, ok := cur.(map[string]any)
 		if !ok {
 			return nil
@@ -340,7 +340,7 @@ func claim(claims map[string]any, path string) any {
 
 func splitValues(s string) []string {
 	var out []string
-	for _, v := range strings.Split(s, ",") {
+	for v := range strings.SplitSeq(s, ",") {
 		if v = strings.TrimSpace(v); v != "" {
 			out = append(out, v)
 		}

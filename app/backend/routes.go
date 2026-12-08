@@ -75,8 +75,8 @@ func StreamCommand(rendered toolmanager.Rendered, emit func(line string)) bool {
 // when the run succeeded). Immediate runs have no job, so the files are named
 // immediate-<random>.csv.
 func StreamCommandCSV(rendered toolmanager.Rendered, emit func(line string)) (bool, []string) {
-	if len(rendered.Before) == 0 && len(rendered.After) == 0 {
-		return streamMain(rendered, emit)
+	if len(rendered.Before) == 0 && len(rendered.After) == 0 && len(rendered.BeforeFile) == 0 && len(rendered.AfterFile) == 0 {
+		return streamMain(rendered, emit, "")
 	}
 	// Event scripts: an immediate run has no job, so it gets a made-up job id.
 	b := make([]byte, 6)
@@ -86,7 +86,7 @@ func StreamCommandCSV(rendered toolmanager.Rendered, emit func(line string)) (bo
 	if err := queue.RunHookSteps(rendered.Before, ev, rendered.Timeout, emit); err != nil {
 		emit("Error: " + err.Error())
 	} else {
-		ok, files = streamMain(rendered, emit)
+		ok, files = streamMain(rendered, emit, ev.JobID)
 	}
 	ev.Name, ev.JobStatus = "after", queue.StatusFailed
 	if ok {
@@ -96,13 +96,19 @@ func StreamCommandCSV(rendered toolmanager.Rendered, emit func(line string)) (bo
 	return ok, files
 }
 
-func streamMain(rendered toolmanager.Rendered, emit func(line string)) (bool, []string) {
+func streamMain(rendered toolmanager.Rendered, emit func(line string), jobID string) (bool, []string) {
 	ctx, cancel := context.Background(), context.CancelFunc(func() {})
 	var csvOut *sqlrun.CSVOutput
 	if rendered.CSV && rendered.Shell == queue.ShellSQL && jobQueue.OutputDir() != "" {
 		b := make([]byte, 6)
 		_, _ = rand.Read(b)
-		csvOut = sqlrun.NewCSVOutput(jobQueue.OutputDir(), "immediate-"+hex.EncodeToString(b))
+		prefix := "immediate-" + hex.EncodeToString(b)
+		csvOut = sqlrun.NewCSVOutput(jobQueue.OutputDir(), prefix)
+		if jobID == "" {
+			jobID = prefix
+		}
+		csvOut.BeforeFile = queue.BeforeFileFunc(rendered.BeforeFile, rendered.ToolName, jobID, rendered.Timeout)
+		csvOut.AfterFile = queue.AfterFileFunc(rendered.AfterFile, rendered.ToolName, jobID, rendered.Timeout)
 		ctx = sqlrun.WithCSV(ctx, csvOut)
 	}
 	ok := streamCommand(ctx, cancel, rendered, emit)

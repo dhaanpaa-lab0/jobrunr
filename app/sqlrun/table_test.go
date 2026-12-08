@@ -9,12 +9,13 @@ import (
 	"time"
 )
 
-func sp(s string) *string { return &s }
+//go:fix inline
+func sp(s string) *string { return new(s) }
 
 func TestTable(t *testing.T) {
 	got := strings.Join(Table(
 		[]string{"id", "name"},
-		[][]*string{{sp("1"), sp("alice")}, {sp("22"), nil}, {sp("3"), sp("日本\nx")}},
+		[][]*string{{new("1"), new("alice")}, {new("22"), nil}, {new("3"), new("日本\nx")}},
 		3), "\n")
 	want := strings.Join([]string{
 		"+----+--------+",
@@ -32,7 +33,7 @@ func TestTable(t *testing.T) {
 }
 
 func TestTableSingularAndTruncation(t *testing.T) {
-	out := Table([]string{"c"}, [][]*string{{sp(strings.Repeat("x", 200))}}, 1)
+	out := Table([]string{"c"}, [][]*string{{new(strings.Repeat("x", 200))}}, 1)
 	if out[len(out)-1] != "(1 row)" {
 		t.Fatalf("footer = %q", out[len(out)-1])
 	}
@@ -41,7 +42,7 @@ func TestTableSingularAndTruncation(t *testing.T) {
 	}
 	rows := make([][]*string, MaxRows+5)
 	for i := range rows {
-		rows[i] = []*string{sp("v")}
+		rows[i] = []*string{new("v")}
 	}
 	out = Table([]string{"c"}, rows, len(rows))
 	if want := "(1005 rows, showing the first 1000)"; out[len(out)-1] != want {

@@ -43,8 +43,8 @@ func runParams(c *fiber.Ctx) error {
 }
 
 // formArgs collects the tool parameters posted as arg.<name> fields.
-func formArgs(c *fiber.Ctx) map[string]interface{} {
-	args := map[string]interface{}{}
+func formArgs(c *fiber.Ctx) map[string]any {
+	args := map[string]any{}
 	c.Request().PostArgs().VisitAll(func(k, v []byte) {
 		if name, ok := strings.CutPrefix(string(k), "arg."); ok && name != "" {
 			args[name] = string(v)

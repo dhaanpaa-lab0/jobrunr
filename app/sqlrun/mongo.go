@@ -201,8 +201,7 @@ func runMongoDB(ctx context.Context, c Conn, script string, emit func(string)) e
 }
 
 func mongoError(c Conn, err error) error {
-	var cmdErr mongo.CommandError
-	if errors.As(err, &cmdErr) {
+	if cmdErr, ok := errors.AsType[mongo.CommandError](err); ok {
 		return fmt.Errorf("MongoDB error %d (%s): %s", cmdErr.Code, cmdErr.Name, cmdErr.Message)
 	}
 	if strings.Contains(err.Error(), "server selection") {

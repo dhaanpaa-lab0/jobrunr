@@ -71,11 +71,11 @@ func DataPath(db string) (string, error) {
 	if _, err := os.Lstat(p); err == nil {
 		check = p // the file exists: a symlink must not point out either
 	}
-	real, err := filepath.EvalSymlinks(check)
+	realFilePath, err := filepath.EvalSymlinks(check)
 	if err != nil {
 		return "", err
 	}
-	if real != root && !strings.HasPrefix(real, root+string(filepath.Separator)) {
+	if realFilePath != root && !strings.HasPrefix(realFilePath, root+string(filepath.Separator)) {
 		return "", fmt.Errorf("database %q resolves outside the %s folder", db, DataDir)
 	}
 	return p, nil

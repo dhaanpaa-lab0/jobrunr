@@ -221,7 +221,7 @@ func TestQueueRunStreamAndReplay(t *testing.T) {
 			t.Fatalf("%s: %d %v", label, s.status, s.header)
 		}
 		var lines []string
-		for _, l := range strings.Split(s.body, "\n") {
+		for l := range strings.SplitSeq(s.body, "\n") {
 			if rest, ok := strings.CutPrefix(l, `data: <div class="out-line">`); ok {
 				lines = append(lines, strings.TrimSuffix(rest, "</div>"))
 			}
@@ -443,7 +443,7 @@ func TestSQLToolCSVDownloadAndAPI(t *testing.T) {
 
 	// The SSE replay ends with a download link once the job is done.
 	var stream resp
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		stream = do(t, app, "GET", "/jobs/"+id+"/stream", nil, false)
 		if strings.Contains(stream.body, "event: csv") {
 			break

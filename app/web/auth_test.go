@@ -119,7 +119,7 @@ func TestAuthNoneIsOpenAndRecordsAnonymous(t *testing.T) {
 	if r.status == 401 || r.status == 403 {
 		t.Fatalf("api blocked with auth off: %d", r.status)
 	}
-	j, err := backend.EnqueueTool("echo", map[string]interface{}{"who": "x"}, backend.SubmitOptions(nil, backend.EnqueueOptions{}))
+	j, err := backend.EnqueueTool("echo", map[string]any{"who": "x"}, backend.SubmitOptions(nil, backend.EnqueueOptions{}))
 	if err != nil || j.SubmittedBy != "anonymous" {
 		t.Fatalf("job = %+v, %v", j, err)
 	}
@@ -211,7 +211,7 @@ func TestStaticLoginRolesAndCSRF(t *testing.T) {
 
 func TestStaticLoginThrottle(t *testing.T) {
 	c, _ := securedApp(t)
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		c.login("wrong")
 	}
 	if r := c.login("admin-pass"); r.status != 429 {

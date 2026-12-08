@@ -44,7 +44,7 @@ func openQueue() *queue.Queue {
 
 // RenderCommand fills a tool's command template from the args and global
 // settings, and builds its event scripts.
-func RenderCommand(tool *toolmanager.Tool, args map[string]interface{}) (toolmanager.Rendered, error) {
+func RenderCommand(tool *toolmanager.Tool, args map[string]any) (toolmanager.Rendered, error) {
 	settings, err := jobQueue.ListSettings()
 	if err != nil {
 		return toolmanager.Rendered{}, err
@@ -79,6 +79,32 @@ func RenderCommand(tool *toolmanager.Tool, args map[string]interface{}) (toolman
 	if err != nil {
 		return toolmanager.Rendered{}, err
 	}
+	toolBF, err := tool.RenderBeforeFile(args, globals, embeddedEnv)
+	if err != nil {
+		return toolmanager.Rendered{}, err
+	}
+	globalBF, err := global.RenderBeforeFile(args, globals, embeddedEnv)
+	if err != nil {
+		return toolmanager.Rendered{}, err
+	}
+	for _, h := range []*queue.Hook{globalBF, toolBF} {
+		if h != nil {
+			rendered.BeforeFile = append(rendered.BeforeFile, *h)
+		}
+	}
+	toolAF, err := tool.RenderAfterFile(args, globals, embeddedEnv)
+	if err != nil {
+		return toolmanager.Rendered{}, err
+	}
+	globalAF, err := global.RenderAfterFile(args, globals, embeddedEnv)
+	if err != nil {
+		return toolmanager.Rendered{}, err
+	}
+	for _, h := range []*queue.Hook{toolAF, globalAF} {
+		if h != nil {
+			rendered.AfterFile = append(rendered.AfterFile, *h)
+		}
+	}
 	// Global before, tool before ... tool after, global after.
 	for _, h := range []*queue.Hook{globalBefore, toolBefore} {
 		if h != nil {
@@ -93,7 +119,7 @@ func RenderCommand(tool *toolmanager.Tool, args map[string]interface{}) (toolman
 	return rendered, nil
 }
 
-func renderMain(tool *toolmanager.Tool, args map[string]interface{}, globals map[string]string) (toolmanager.Rendered, error) {
+func renderMain(tool *toolmanager.Tool, args map[string]any, globals map[string]string) (toolmanager.Rendered, error) {
 	if tool.IsSQL() {
 		return tool.RenderSQL(args, globals, func(name string) ([]string, error) {
 			c, err := jobQueue.GetConnection(name)
@@ -128,8 +154,8 @@ func embeddedConnEnv() ([]string, error) {
 }
 
 type enqueueRequest struct {
-	Tool string                 `json:"tool"`
-	Args map[string]interface{} `json:"args"`
+	Tool string         `json:"tool"`
+	Args map[string]any `json:"args"`
 	// Optional scheduling: RunAt is an RFC 3339 timestamp; DelayHours and
 	// DelayMinutes run the job that long from now. Use one or the other.
 	RunAt string `json:"run_at"`
@@ -209,7 +235,7 @@ type EnqueueOptions struct {
 // puts it on the job queue. It wraps ErrToolNotFound or ErrBadCommand for
 // problems the caller can fix. A zero RunAt runs the job as soon as possible;
 // a future one holds it as "scheduled" until then.
-func EnqueueTool(toolName string, args map[string]interface{}, opt EnqueueOptions) (*queue.Job, error) {
+func EnqueueTool(toolName string, args map[string]any, opt EnqueueOptions) (*queue.Job, error) {
 	tool := toolmanager.GetTool(toolName)
 	if tool == nil {
 		return nil, ErrToolNotFound
@@ -223,14 +249,14 @@ func EnqueueTool(toolName string, args map[string]interface{}, opt EnqueueOption
 		}
 	}
 	if args == nil {
-		args = map[string]interface{}{}
+		args = map[string]any{}
 	}
 	rendered, err := RenderCommand(tool, args)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadCommand, err)
 	}
 	return jobQueue.Enqueue(strings.ToUpper(strings.TrimSpace(toolName)),
-		queue.Spec{Command: rendered.Command, Shell: rendered.Shell, Env: rendered.Env, Before: rendered.Before, After: rendered.After, Timeout: rendered.Timeout, RunAt: opt.RunAt, CSV: rendered.CSV, SubmittedBy: opt.SubmittedBy}, args)
+		queue.Spec{Command: rendered.Command, Shell: rendered.Shell, Env: rendered.Env, Before: rendered.Before, After: rendered.After, BeforeFile: rendered.BeforeFile, AfterFile: rendered.AfterFile, Timeout: rendered.Timeout, RunAt: opt.RunAt, CSV: rendered.CSV, SubmittedBy: opt.SubmittedBy}, args)
 }
 
 // ToolPasswordHeader carries a protected tool's submission password.

@@ -14,7 +14,7 @@ func (t *Tool) IsLua() bool { return strings.TrimSpace(t.Lua) != "" }
 
 // renderLua builds a Lua job. The script is not a template: values reach it
 // as data in the `args` and `global` tables, so they can never alter the code.
-func (t *Tool) renderLua(args map[string]interface{}, globals map[string]string) (Rendered, error) {
+func (t *Tool) renderLua(args map[string]any, globals map[string]string) (Rendered, error) {
 	if t.Command != "" || strings.TrimSpace(t.Script) != "" || t.IsSQL() || t.IsJS() {
 		return Rendered{}, fmt.Errorf("tool %q defines a Lua script together with a command, script, SQL or JavaScript; use only one", t.Title)
 	}

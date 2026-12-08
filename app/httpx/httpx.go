@@ -91,8 +91,7 @@ func Do(ctx context.Context, r Request) (*Response, error) {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("request to %s timed out after %s", u.Host, timeout)
 		}
-		var ue *url.Error
-		if errors.As(err, &ue) { // drop the URL: it may carry credentials
+		if ue, ok := errors.AsType[*url.Error](err); ok { // drop the URL: it may carry credentials
 			err = ue.Err
 		}
 		return nil, fmt.Errorf("request to %s failed: %w", u.Host, err)

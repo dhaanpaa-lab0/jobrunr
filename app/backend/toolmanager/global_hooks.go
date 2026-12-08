@@ -21,12 +21,18 @@ const GlobalHooksFile = "global_hooks.yaml"
 type GlobalHooks struct {
 	Before EventScript `yaml:"before,omitempty" json:"before"`
 	After  EventScript `yaml:"after,omitempty" json:"after"`
+	// BeforeFile runs before each CSV file is created in the output folder, for
+	// every tool that saves CSV files; it runs before the tool's own.
+	BeforeFile EventScript `yaml:"before_file,omitempty" json:"before_file"`
+	// AfterFile runs after each CSV file is created in the output folder, after
+	// the tool's own.
+	AfterFile EventScript `yaml:"after_file,omitempty" json:"after_file"`
 }
 
 // asTool lets the global scripts reuse the tool's file loading, validation and
 // rendering.
 func (g GlobalHooks) asTool() *Tool {
-	return &Tool{Title: "global hooks", Before: g.Before, After: g.After}
+	return &Tool{Title: "global hooks", Before: g.Before, After: g.After, BeforeFile: g.BeforeFile, AfterFile: g.AfterFile}
 }
 
 func globalHooksPath() (string, error) {
@@ -63,7 +69,7 @@ func ReadGlobalHooks() (GlobalHooks, error) {
 	if err := t.validateHooks(); err != nil {
 		return GlobalHooks{}, err
 	}
-	return GlobalHooks{Before: t.Before, After: t.After}, nil
+	return GlobalHooks{Before: t.Before, After: t.After, BeforeFile: t.BeforeFile, AfterFile: t.AfterFile}, nil
 }
 
 // WriteGlobalHooks validates and saves the global event scripts. Empty scripts
@@ -83,13 +89,13 @@ func WriteGlobalHooks(g GlobalHooks) error {
 	if err != nil {
 		return err
 	}
-	if t.Before.Empty() && t.After.Empty() {
+	if t.Before.Empty() && t.After.Empty() && t.BeforeFile.Empty() && t.AfterFile.Empty() {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
 	}
-	out, err := yaml.Marshal(GlobalHooks{Before: t.Before, After: t.After})
+	out, err := yaml.Marshal(GlobalHooks{Before: t.Before, After: t.After, BeforeFile: t.BeforeFile, AfterFile: t.AfterFile})
 	if err != nil {
 		return err
 	}
@@ -101,7 +107,7 @@ func (g GlobalHooks) Embedded() bool { return g.asTool().UsesEmbeddedScripts() }
 
 // Render builds the global before and after hooks, labelled so their output
 // reads "[global before]" / "[global after]".
-func (g GlobalHooks) Render(args map[string]interface{}, globals map[string]string, extraEnv []string) (before, after *queue.Hook, err error) {
+func (g GlobalHooks) Render(args map[string]any, globals map[string]string, extraEnv []string) (before, after *queue.Hook, err error) {
 	before, after, err = g.asTool().RenderHooks(args, globals, extraEnv)
 	if before != nil {
 		before.Label = "global before"
@@ -110,4 +116,22 @@ func (g GlobalHooks) Render(args map[string]interface{}, globals map[string]stri
 		after.Label = "global after"
 	}
 	return
+}
+
+// RenderBeforeFile builds the global before_file hook, labelled "global before_file".
+func (g GlobalHooks) RenderBeforeFile(args map[string]any, globals map[string]string, extraEnv []string) (*queue.Hook, error) {
+	h, err := g.asTool().RenderBeforeFile(args, globals, extraEnv)
+	if h != nil {
+		h.Label = "global before_file"
+	}
+	return h, err
+}
+
+// RenderAfterFile builds the global after_file hook, labelled "global after_file".
+func (g GlobalHooks) RenderAfterFile(args map[string]any, globals map[string]string, extraEnv []string) (*queue.Hook, error) {
+	h, err := g.asTool().RenderAfterFile(args, globals, extraEnv)
+	if h != nil {
+		h.Label = "global after_file"
+	}
+	return h, err
 }

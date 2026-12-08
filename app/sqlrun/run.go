@@ -227,8 +227,7 @@ func Run(ctx context.Context, c Conn, script string, emit func(line string)) err
 		}
 	}
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 			msg := "ERROR:  " + pgErr.Message
 			if pgErr.Detail != "" {
 				msg += "\nDETAIL:  " + pgErr.Detail
@@ -236,7 +235,7 @@ func Run(ctx context.Context, c Conn, script string, emit func(line string)) err
 			if pgErr.Hint != "" {
 				msg += "\nHINT:  " + pgErr.Hint
 			}
-			for _, l := range strings.Split(msg, "\n") {
+			for l := range strings.SplitSeq(msg, "\n") {
 				emit(l)
 			}
 			return errors.New("SQL failed: " + pgErr.Message)

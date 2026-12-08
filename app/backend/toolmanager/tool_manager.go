@@ -1,12 +1,13 @@
 package toolmanager
 
 import (
-	"github.com/gofiber/fiber/v2/log"
-	"gopkg.in/yaml.v3"
-	"nexussds.com/jobrunr/app/persistence"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/gofiber/fiber/v2/log"
+	"gopkg.in/yaml.v3"
+	"nexussds.com/jobrunr/app/persistence"
 )
 
 func GetTools() map[string]Tool {
@@ -21,8 +22,8 @@ func GetTools() map[string]Tool {
 
 	for _, file := range files {
 		log.Infof("Found file: %s", file.Name())
-		if strings.HasSuffix(file.Name(), ".tool.yaml") {
-			toolName := strings.ToUpper(strings.TrimSuffix(file.Name(), ".tool.yaml"))
+		if before, ok := strings.CutSuffix(file.Name(), ".tool.yaml"); ok {
+			toolName := strings.ToUpper(before)
 
 			yamlFile, err := os.ReadFile(filepath.Join(toolsFolder, file.Name()))
 			if err != nil {

@@ -19,6 +19,8 @@ templ HooksPage(g toolmanager.GlobalHooks, notice, problem string) {
 			</p>
 			<form hx-put="/hooks" hx-swap="none">
 				@eventScriptField("before", "Global before script", g.Before, "Runs before every tool.")
+				@eventScriptField("onfile", "Global before file script", g.BeforeFile, "Runs before each CSV file is created in the output folder, ahead of the tool's own before file script.")
+				@eventScriptField("afterfile", "Global after file script", g.AfterFile, "Runs after each CSV file is created in the output folder, after the tool's own after file script.")
 				@eventScriptField("after", "Global after script", g.After, "Runs after every tool, also when it failed, and also gets job_status (complete or failed).")
 				<button type="submit" class="btn btn-primary">Save</button>
 			</form>

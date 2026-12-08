@@ -56,9 +56,10 @@ func Table(columns []string, rows [][]*string, total int) []string {
 		}
 	}
 
-	sep := "+"
+	var sep strings.Builder
+	sep.WriteString("+")
 	for _, w := range widths {
-		sep += strings.Repeat("-", w+2) + "+"
+		sep.WriteString(strings.Repeat("-", w+2) + "+")
 	}
 	line := func(vals []string) string {
 		var sb strings.Builder
@@ -73,11 +74,11 @@ func Table(columns []string, rows [][]*string, total int) []string {
 	for i, c := range columns {
 		header[i] = clean(c)
 	}
-	out := []string{sep, line(header), sep}
+	out := []string{sep.String(), line(header), sep.String()}
 	for _, row := range cells {
 		out = append(out, line(row))
 	}
-	out = append(out, sep)
+	out = append(out, sep.String())
 
 	switch {
 	case total > len(shown):

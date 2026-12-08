@@ -13,7 +13,7 @@ import (
 func TestRenderLuaEndToEnd(t *testing.T) {
 	tool := &Tool{Title: "t", Lua: `print(args.who .. " on " .. global.SITE)`, Timeout: "5s",
 		ToolParameters: []ToolParameter{{ParamName: "who"}}}
-	r, err := tool.Render(map[string]interface{}{"who": `x"); os.exit() --`}, map[string]string{"SITE": "hq"})
+	r, err := tool.Render(map[string]any{"who": `x"); os.exit() --`}, map[string]string{"SITE": "hq"})
 	if err != nil || r.Shell != queue.ShellLua || r.Timeout != 5*time.Second {
 		t.Fatalf("%+v %v", r, err)
 	}

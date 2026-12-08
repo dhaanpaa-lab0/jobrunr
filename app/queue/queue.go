@@ -48,28 +48,30 @@ var (
 )
 
 type Job struct {
-	ID             string                 `json:"id"`
-	Tool           string                 `json:"tool"`
-	Command        string                 `json:"command"` // command line, or script text when Shell is set
-	Shell          string                 `json:"shell,omitempty"`
-	TimeoutSeconds int                    `json:"timeout_seconds,omitempty"`
-	Env            []string               `json:"env,omitempty"` // never sent to API clients; see Public()
-	Args           map[string]interface{} `json:"args"`
-	Status         string                 `json:"status"`
-	Created        time.Time              `json:"created"`
-	Before         []Hook                 `json:"before_hooks,omitempty"` // event scripts run before the job; never sent to API clients
-	After          []Hook                 `json:"after_hooks,omitempty"`  // event scripts run after the job; never sent to API clients
-	CSV            bool                   `json:"csv,omitempty"`          // save SQL/MongoDB results as CSV
-	CSVFiles       []string               `json:"csv_files,omitempty"`    // saved files (names inside the output folder)
-	SubmittedBy    string                 `json:"submitted_by,omitempty"` // who queued the job (user name, or a credential label)
-	RunAt          *time.Time             `json:"run_at,omitempty"`       // when a scheduled job becomes eligible to run
-	Started        *time.Time             `json:"started,omitempty"`
-	Finished       *time.Time             `json:"finished,omitempty"`
+	ID             string         `json:"id"`
+	Tool           string         `json:"tool"`
+	Command        string         `json:"command"` // command line, or script text when Shell is set
+	Shell          string         `json:"shell,omitempty"`
+	TimeoutSeconds int            `json:"timeout_seconds,omitempty"`
+	Env            []string       `json:"env,omitempty"` // never sent to API clients; see Public()
+	Args           map[string]any `json:"args"`
+	Status         string         `json:"status"`
+	Created        time.Time      `json:"created"`
+	Before         []Hook         `json:"before_hooks,omitempty"`      // event scripts run before the job; never sent to API clients
+	After          []Hook         `json:"after_hooks,omitempty"`       // event scripts run after the job; never sent to API clients
+	AfterFile      []Hook         `json:"after_file_hooks,omitempty"`  // event scripts run after each CSV file is created; never sent to API clients
+	BeforeFile     []Hook         `json:"before_file_hooks,omitempty"` // event scripts run before each CSV file is created; never sent to API clients
+	CSV            bool           `json:"csv,omitempty"`               // save SQL/MongoDB results as CSV
+	CSVFiles       []string       `json:"csv_files,omitempty"`         // saved files (names inside the output folder)
+	SubmittedBy    string         `json:"submitted_by,omitempty"`      // who queued the job (user name, or a credential label)
+	RunAt          *time.Time     `json:"run_at,omitempty"`            // when a scheduled job becomes eligible to run
+	Started        *time.Time     `json:"started,omitempty"`
+	Finished       *time.Time     `json:"finished,omitempty"`
 }
 
 // Public returns a copy that is safe to send to API clients (no environment).
 func (j Job) Public() Job {
-	j.Env, j.Before, j.After = nil, nil, nil
+	j.Env, j.Before, j.After, j.BeforeFile, j.AfterFile = nil, nil, nil, nil, nil
 	return j
 }
 
@@ -100,7 +102,13 @@ type Spec struct {
 	CSV     bool          // SQL/MongoDB jobs: also save results as CSV files in the output folder
 	Before  []Hook        // event scripts run before the job, in order (a failure fails the job)
 	After   []Hook        // event scripts run after the job, in order, with its status
-	RunAt   time.Time     // zero (or not in the future) = run as soon as a worker is free
+	// BeforeFile scripts run, in order, before each CSV file is created in the
+	// output folder; a failure discards the file and fails the job.
+	BeforeFile []Hook
+	// AfterFile scripts run, in order, after each CSV file is created; a failure
+	// is reported in the output but leaves the file and the job's status alone.
+	AfterFile []Hook
+	RunAt     time.Time // zero (or not in the future) = run as soon as a worker is free
 
 	SubmittedBy string // recorded on the job as submitted_by
 }
@@ -395,7 +403,7 @@ func (q *Queue) recover() error {
 func newID() (string, error) {
 	var sb strings.Builder
 	max := big.NewInt(int64(len(base36)))
-	for i := 0; i < jobIDLength; i++ {
+	for range jobIDLength {
 		n, err := rand.Int(rand.Reader, max)
 		if err != nil {
 			return "", err
@@ -409,7 +417,7 @@ func newID() (string, error) {
 func NormalizeID(id string) string { return strings.ToLower(strings.TrimSpace(id)) }
 
 // Enqueue stores a job and returns its 7-character base36 id.
-func (q *Queue) Enqueue(tool string, spec Spec, args map[string]interface{}) (*Job, error) {
+func (q *Queue) Enqueue(tool string, spec Spec, args map[string]any) (*Job, error) {
 	var job *Job
 	err := q.db.Update(func(tx *bolt.Tx) error {
 		jobs := tx.Bucket(bucketJobs)
@@ -427,7 +435,7 @@ func (q *Queue) Enqueue(tool string, spec Spec, args map[string]interface{}) (*J
 				break
 			}
 		}
-		job = &Job{ID: id, Tool: tool, Command: spec.Command, Shell: spec.Shell, Env: spec.Env, Before: spec.Before, After: spec.After, CSV: spec.CSV, TimeoutSeconds: int(spec.Timeout / time.Second), Args: args, Status: StatusPending, Created: time.Now(), SubmittedBy: spec.SubmittedBy}
+		job = &Job{ID: id, Tool: tool, Command: spec.Command, Shell: spec.Shell, Env: spec.Env, Before: spec.Before, After: spec.After, BeforeFile: spec.BeforeFile, AfterFile: spec.AfterFile, CSV: spec.CSV, TimeoutSeconds: int(spec.Timeout / time.Second), Args: args, Status: StatusPending, Created: time.Now(), SubmittedBy: spec.SubmittedBy}
 		delayed := spec.RunAt.After(job.Created)
 		if delayed {
 			runAt := spec.RunAt
@@ -506,7 +514,7 @@ func (q *Queue) scheduler() {
 	for {
 		if n, _ := q.releaseDue(); n > 0 {
 			q.broadcast()
-			for i := 0; i < n; i++ {
+			for range n {
 				select {
 				case q.wake <- struct{}{}:
 				default:
@@ -693,6 +701,8 @@ func (q *Queue) run(id string) {
 	var csvOut *sqlrun.CSVOutput
 	if job.CSV && job.Shell == ShellSQL && q.OutputDir() != "" {
 		csvOut = sqlrun.NewCSVOutput(q.OutputDir(), job.ID)
+		csvOut.BeforeFile = BeforeFileFunc(job.BeforeFile, job.Tool, id, timeout)
+		csvOut.AfterFile = AfterFileFunc(job.AfterFile, job.Tool, id, timeout)
 		ctx = sqlrun.WithCSV(ctx, csvOut)
 	}
 	// saveCSV keeps the files of a successful job (recorded on the job) and

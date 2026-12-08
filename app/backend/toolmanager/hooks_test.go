@@ -53,7 +53,7 @@ func TestRenderHooks(t *testing.T) {
 		Before:         EventScript{Lang: "lua", Script: "print(args.who)"},
 		After:          EventScript{Lang: "bash", Script: "echo done"},
 		ToolParameters: []ToolParameter{{ParamName: "who"}}}
-	before, after, err := tool.RenderHooks(map[string]interface{}{"who": 7}, map[string]string{"SITE": "hq"}, []string{"X=1"})
+	before, after, err := tool.RenderHooks(map[string]any{"who": 7}, map[string]string{"SITE": "hq"}, []string{"X=1"})
 	if err != nil || before == nil || after == nil {
 		t.Fatalf("%v %v %v", before, after, err)
 	}
@@ -96,7 +96,7 @@ func TestGlobalHooksFile(t *testing.T) {
 	if err != nil || g.After.Script != "console.log(job_status)" || g.Before.Lang != "bash" {
 		t.Fatalf("%+v %v", g, err)
 	}
-	before, after, err := g.Render(map[string]interface{}{"a": 1}, map[string]string{"K": "v"}, []string{"E=1"})
+	before, after, err := g.Render(map[string]any{"a": 1}, map[string]string{"K": "v"}, []string{"E=1"})
 	if err != nil || before.Label != "global before" || after.Label != "global after" || len(after.Env) != 1 || len(before.Env) != 0 {
 		t.Fatalf("%+v %+v %v", before, after, err)
 	}

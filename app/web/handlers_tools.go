@@ -67,7 +67,7 @@ func toolFromForm(c *fiber.Ctx) toolmanager.Tool {
 	default:
 		t.Command = c.FormValue("command")
 	}
-	t.Before, t.After = eventFromForm(c, "before"), eventFromForm(c, "after")
+	t.Before, t.After, t.BeforeFile, t.AfterFile = eventFromForm(c, "before"), eventFromForm(c, "after"), eventFromForm(c, "onfile"), eventFromForm(c, "afterfile")
 	post := c.Request().PostArgs()
 	names, labels, options := post.PeekMulti("param_name"), post.PeekMulti("param_label"), post.PeekMulti("param_options")
 	types, drivers := post.PeekMulti("param_type"), post.PeekMulti("param_driver")

@@ -18,12 +18,30 @@ import (
 type CSVOutput struct {
 	dir, prefix string
 
+	// BeforeFile, if set, runs for each finished result set before its file is
+	// created in the output folder. The data is complete in File.Path (a .part
+	// file the hook may inspect or rewrite). An error discards the file and
+	// fails the job. emit writes to the job's output.
+	BeforeFile func(f CSVFile, emit func(string)) error
+	// AfterFile, if set, runs once the file exists in the output folder (Path is
+	// then its final location). Its error is reported by the caller through
+	// emit and does not discard the file.
+	AfterFile func(f CSVFile, emit func(string))
+
 	mu    sync.Mutex
 	files []string // final names of completed result sets
 	cur   *os.File
 	w     *csv.Writer
 	rows  int
 	err   error
+}
+
+// CSVFile describes a finished result set that is about to be created in the
+// output folder.
+type CSVFile struct {
+	Name string // final name inside the output folder
+	Path string // before: the data as written so far (.part, hidden); after: the file in the output folder
+	Rows int
 }
 
 // NewCSVOutput prepares output into dir (created if missing).
@@ -82,7 +100,7 @@ func (c *CSVOutput) row(r []*string) {
 }
 
 // end finishes the current result set and returns its file name and row count.
-func (c *CSVOutput) end() (name string, rows int, err error) {
+func (c *CSVOutput) end(emit func(string)) (name string, rows int, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.cur == nil {
@@ -102,10 +120,20 @@ func (c *CSVOutput) end() (name string, rows int, err error) {
 		return "", 0, c.err
 	}
 	name = c.name(len(c.files) + 1)
+	if c.BeforeFile != nil {
+		if err := c.BeforeFile(CSVFile{Name: name, Path: part, Rows: c.rows}, emit); err != nil {
+			os.Remove(part)
+			c.err = err
+			return "", 0, c.err
+		}
+	}
 	if c.err = os.Rename(part, filepath.Join(c.dir, name)); c.err != nil {
 		return "", 0, c.err
 	}
 	c.files = append(c.files, name)
+	if c.AfterFile != nil {
+		c.AfterFile(CSVFile{Name: name, Path: filepath.Join(c.dir, name), Rows: c.rows}, emit)
+	}
 	return name, c.rows, nil
 }
 
@@ -169,7 +197,7 @@ func csvEnd(ctx context.Context, emit func(string)) error {
 	if c == nil {
 		return nil
 	}
-	name, rows, err := c.end()
+	name, rows, err := c.end(emit)
 	if err != nil {
 		return fmt.Errorf("saving CSV: %w", err)
 	}

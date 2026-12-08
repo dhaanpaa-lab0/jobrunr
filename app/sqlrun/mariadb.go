@@ -170,8 +170,7 @@ func runMariaDB(ctx context.Context, c Conn, script string, emit func(string)) e
 			emit("")
 		}
 		if err := runMariaStatement(ctx, conn, stmt, emit); err != nil {
-			var me *mysql.MySQLError
-			if errors.As(err, &me) {
+			if me, ok := errors.AsType[*mysql.MySQLError](err); ok {
 				emit(fmt.Sprintf("ERROR %d (%s): %s", me.Number, me.SQLState, me.Message))
 				return errors.New("SQL failed: " + me.Message)
 			}

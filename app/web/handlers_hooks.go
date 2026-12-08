@@ -16,7 +16,7 @@ func hooksPage(c *fiber.Ctx) error {
 		problem = err.Error()
 		g = toolmanager.GlobalHooks{}
 	}
-	for _, e := range []*toolmanager.EventScript{&g.Before, &g.After} {
+	for _, e := range []*toolmanager.EventScript{&g.Before, &g.After, &g.BeforeFile, &g.AfterFile} {
 		if e.File != "" {
 			e.Script = "" // the text lives in the file
 		}
@@ -25,7 +25,7 @@ func hooksPage(c *fiber.Ctx) error {
 }
 
 func hooksSave(c *fiber.Ctx) error {
-	g := toolmanager.GlobalHooks{Before: eventFromForm(c, "before"), After: eventFromForm(c, "after")}
+	g := toolmanager.GlobalHooks{Before: eventFromForm(c, "before"), After: eventFromForm(c, "after"), BeforeFile: eventFromForm(c, "onfile"), AfterFile: eventFromForm(c, "afterfile")}
 	if err := toolmanager.WriteGlobalHooks(g); err != nil {
 		return toolFileError(c, err)
 	}

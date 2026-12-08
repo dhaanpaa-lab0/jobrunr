@@ -92,7 +92,7 @@ func Run(ctx context.Context, script string, in Input, emit func(string)) error 
 	}
 
 	out := func(s string) {
-		for _, line := range strings.Split(strings.TrimSuffix(s, "\n"), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSuffix(s, "\n"), "\n") {
 			emit(line)
 		}
 	}

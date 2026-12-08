@@ -7,14 +7,14 @@ import (
 )
 
 type PersistedMap struct {
-	Items          map[string]interface{} `json:"items"`
+	Items          map[string]any `json:"items"`
 	ForceUppercase bool
 	StorageFile    string ""
 }
 
 func NewPersistedMap(forceUppercase bool, storageFile string) *PersistedMap {
 	pm := &PersistedMap{
-		Items:          make(map[string]interface{}),
+		Items:          make(map[string]any),
 		ForceUppercase: forceUppercase,
 		StorageFile:    storageFile,
 	}
@@ -58,7 +58,7 @@ func NewPersistedMapUppercase(storageFile string) *PersistedMap {
 	return NewPersistedMap(true, storageFile)
 }
 
-func (pm *PersistedMap) Set(key string, value interface{}) {
+func (pm *PersistedMap) Set(key string, value any) {
 	pm.Items[key] = value
 	pm.SaveToStorage()
 }
@@ -68,7 +68,7 @@ func (pm *PersistedMap) Remove(key string) {
 	pm.SaveToStorage()
 }
 
-func (pm *PersistedMap) Get(key string) interface{} {
+func (pm *PersistedMap) Get(key string) any {
 	return pm.Items[key]
 }
 
@@ -90,7 +90,7 @@ func (pm *PersistedMap) SaveToStorage() {
 }
 
 func (pm *PersistedMap) Clear() {
-	pm.Items = make(map[string]interface{})
+	pm.Items = make(map[string]any)
 	pm.SaveToStorage()
 }
 

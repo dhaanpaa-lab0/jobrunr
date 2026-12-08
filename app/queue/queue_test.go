@@ -43,7 +43,7 @@ func run(t *testing.T, workers, jobs int) (time.Duration, *Queue, []string) {
 	t.Cleanup(func() { q.Close() })
 	start := time.Now()
 	var ids []string
-	for i := 0; i < jobs; i++ {
+	for range jobs {
 		j, err := q.Enqueue("T", Spec{Command: "sleep 0.5"}, nil)
 		if err != nil {
 			t.Fatal(err)

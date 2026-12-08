@@ -23,7 +23,7 @@ func TestRenderSQL(t *testing.T) {
 		Connection: "{{.db}}",
 		Timeout:    "30s",
 	}
-	r, err := tool.RenderSQL(map[string]interface{}{"tbl": `we"ird`, "name": `O'Brien\x`, "db": "main"}, nil, resolver)
+	r, err := tool.RenderSQL(map[string]any{"tbl": `we"ird`, "name": `O'Brien\x`, "db": "main"}, nil, resolver)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,11 +32,11 @@ func TestRenderSQL(t *testing.T) {
 		t.Fatalf("got %+v", r)
 	}
 
-	_, err = tool.RenderSQL(map[string]interface{}{"tbl": "a", "name": "b", "db": "nope"}, nil, resolver)
+	_, err = tool.RenderSQL(map[string]any{"tbl": "a", "name": "b", "db": "nope"}, nil, resolver)
 	if err == nil || !strings.Contains(err.Error(), `"nope" does not exist`) {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := tool.Render(map[string]interface{}{}, nil); err == nil {
+	if _, err := tool.Render(map[string]any{}, nil); err == nil {
 		t.Fatal("Render must refuse SQL tools")
 	}
 }
@@ -63,7 +63,7 @@ func TestValidateSQLTool(t *testing.T) {
 
 func TestRenderSQLMariaDBQuoting(t *testing.T) {
 	tool := &Tool{Title: "m", Connection: "m", SQL: `SELECT {{.v | sqlq}} FROM {{.t | sqlid}}`}
-	r, err := tool.RenderSQL(map[string]interface{}{"v": `a\b'c`, "t": "my`t"}, nil,
+	r, err := tool.RenderSQL(map[string]any{"v": `a\b'c`, "t": "my`t"}, nil,
 		func(string) ([]string, error) { return sqlrun.Conn{Driver: sqlrun.DriverMariaDB, Host: "h"}.Env(), nil })
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestRenderSQLMariaDBQuoting(t *testing.T) {
 
 func TestRenderSQLMongoQuoting(t *testing.T) {
 	tool := &Tool{Title: "m", Connection: "m", SQL: `{"collection":"orders","pipeline":[{"$match":{"customer":{{.c | sqlq}}}}]}`}
-	r, err := tool.RenderSQL(map[string]interface{}{"c": `a"b\`}, nil,
+	r, err := tool.RenderSQL(map[string]any{"c": `a"b\`}, nil,
 		func(string) ([]string, error) { return sqlrun.Conn{Driver: sqlrun.DriverMongoDB, Host: "h"}.Env(), nil })
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestRenderSQLMongoQuoting(t *testing.T) {
 
 func TestRenderSQLDuckDBQuoting(t *testing.T) {
 	tool := &Tool{Title: "d", Connection: "d", SQL: `SELECT {{.v | sqlq}} FROM {{.t | sqlid}}`}
-	r, err := tool.RenderSQL(map[string]interface{}{"v": `a\b'c`, "t": `my"t`}, nil,
+	r, err := tool.RenderSQL(map[string]any{"v": `a\b'c`, "t": `my"t`}, nil,
 		func(string) ([]string, error) {
 			return sqlrun.Conn{Driver: sqlrun.DriverDuckDB, Database: ":memory:"}.Env(), nil
 		})
@@ -102,7 +102,7 @@ func TestRenderSQLDuckDBQuoting(t *testing.T) {
 
 func TestRenderSQLSQLiteQuoting(t *testing.T) {
 	tool := &Tool{Title: "d", Connection: "s", SQL: `SELECT {{.v | sqlq}} FROM {{.t | sqlid}}`}
-	r, err := tool.RenderSQL(map[string]interface{}{"v": `a\b'c`, "t": `my"t`}, nil,
+	r, err := tool.RenderSQL(map[string]any{"v": `a\b'c`, "t": `my"t`}, nil,
 		func(string) ([]string, error) {
 			return sqlrun.Conn{Driver: sqlrun.DriverSQLite, Database: "x.db"}.Env(), nil
 		})

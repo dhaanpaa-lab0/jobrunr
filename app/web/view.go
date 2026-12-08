@@ -42,7 +42,7 @@ func badgeClass(status string) string {
 // commandSummary shows a job's command; scripts are reduced to their first line.
 func commandSummary(job queue.Job) string {
 	var lines []string
-	for _, l := range strings.Split(job.Command, "\n") {
+	for l := range strings.SplitSeq(job.Command, "\n") {
 		if strings.TrimSpace(l) != "" {
 			lines = append(lines, l)
 		}
@@ -138,7 +138,7 @@ func badgeHTML(status string) string {
 
 func scriptSummary(script string) string {
 	var lines []string
-	for _, l := range strings.Split(script, "\n") {
+	for l := range strings.SplitSeq(script, "\n") {
 		if strings.TrimSpace(l) != "" {
 			lines = append(lines, l)
 		}
@@ -195,8 +195,8 @@ func formFromToolFile(tf toolmanager.ToolFile) ToolForm {
 	} else if f.Mode == "script" {
 		f.Script = tf.Script
 	}
-	f.Before, f.After = tf.Before, tf.After
-	for _, e := range []*toolmanager.EventScript{&f.Before, &f.After} {
+	f.Before, f.After, f.BeforeFile, f.AfterFile = tf.Before, tf.After, tf.BeforeFile, tf.AfterFile
+	for _, e := range []*toolmanager.EventScript{&f.Before, &f.After, &f.BeforeFile, &f.AfterFile} {
 		if e.File != "" {
 			e.Script = "" // the text lives in the file
 		}
@@ -215,7 +215,7 @@ func formFromToolFile(tf toolmanager.ToolFile) ToolForm {
 // without '=' uses the same text as value and label.
 func parseOptions(text string) map[string]string {
 	opts := map[string]string{}
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

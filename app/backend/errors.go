@@ -14,8 +14,7 @@ func ErrorHandler(c *fiber.Ctx, err error) error {
 		return fiber.DefaultErrorHandler(c, err)
 	}
 	code, msg := fiber.StatusInternalServerError, "internal server error"
-	var fe *fiber.Error
-	if errors.As(err, &fe) {
+	if fe, ok := errors.AsType[*fiber.Error](err); ok {
 		code, msg = fe.Code, fe.Message
 	}
 	return c.Status(code).JSON(fiber.Map{"error": msg})

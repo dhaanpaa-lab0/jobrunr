@@ -31,6 +31,8 @@ func (t *Tool) externalRefs() []struct {
 		{&t.JS, &t.JSFile, "js_file"},
 		{&t.Before.Script, &t.Before.File, "before.file"},
 		{&t.After.Script, &t.After.File, "after.file"},
+		{&t.BeforeFile.Script, &t.BeforeFile.File, "before_file.file"},
+		{&t.AfterFile.Script, &t.AfterFile.File, "after_file.file"},
 	}
 }
 
