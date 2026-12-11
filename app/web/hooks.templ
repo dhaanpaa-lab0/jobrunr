@@ -2,7 +2,7 @@ package web
 
 import "nexussds.com/jobrunr/app/backend/toolmanager"
 
-templ HooksPage(g toolmanager.GlobalHooks, notice, problem string) {
+templ HooksPage(g toolmanager.GlobalHooks, notice, problem string, ui EditorUI) {
 	@Layout("hooks", "Global Hooks") {
 		@Card("Global Hooks") {
 			if notice != "" {
@@ -17,11 +17,12 @@ templ HooksPage(g toolmanager.GlobalHooks, notice, problem string) {
 				after script is reported in the output but does not change the job's status. They are stored in
 				<code>tools/global_hooks.yaml</code> and apply to jobs queued from now on.
 			</p>
+			@editorSupport(ui)
 			<form hx-put="/hooks" hx-swap="none">
-				@eventScriptField("before", "Global before script", g.Before, "Runs before every tool.")
-				@eventScriptField("onfile", "Global before file script", g.BeforeFile, "Runs before each CSV file is created in the output folder, ahead of the tool's own before file script.")
-				@eventScriptField("afterfile", "Global after file script", g.AfterFile, "Runs after each CSV file is created in the output folder, after the tool's own after file script.")
-				@eventScriptField("after", "Global after script", g.After, "Runs after every tool, also when it failed, and also gets job_status (complete or failed).")
+				@eventScriptField("before", "Global before script", g.Before, "Runs before every tool.", ui)
+				@eventScriptField("onfile", "Global before file script", g.BeforeFile, "Runs before each CSV file is created in the output folder, ahead of the tool's own before file script.", ui)
+				@eventScriptField("afterfile", "Global after file script", g.AfterFile, "Runs after each CSV file is created in the output folder, after the tool's own after file script.", ui)
+				@eventScriptField("after", "Global after script", g.After, "Runs after every tool, also when it failed, and also gets job_status (complete or failed).", ui)
 				<button type="submit" class="btn btn-primary">Save</button>
 			</form>
 		}

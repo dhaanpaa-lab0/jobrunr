@@ -36,6 +36,10 @@ const (
 	KeyWorkers       = "workers"
 	KeyRetentionDays = "retention_days"
 	KeyPublicURL     = "public_url"
+	// KeyDisableExternalEditor turns off launching local editors for scripts.
+	KeyDisableExternalEditor = "disable_external_editor"
+	// KeyMongoshBin is the MongoDB Shell executable used by mongosh tools.
+	KeyMongoshBin = "mongosh_bin"
 )
 
 func init() {
@@ -135,3 +139,12 @@ func RetentionPeriod() time.Duration {
 func PublicURL() string {
 	return strings.TrimRight(strings.TrimSpace(viper.GetString(KeyPublicURL)), "/")
 }
+
+// DisableExternalEditor reports whether launching local editors for scripts is
+// switched off (JOBRUNR_DISABLE_EXTERNAL_EDITOR / --disable-external-editor),
+// even on localhost.
+func DisableExternalEditor() bool { return viper.GetBool(KeyDisableExternalEditor) }
+
+// MongoshBin is the MongoDB Shell executable for mongosh tools
+// (JOBRUNR_MONGOSH_BIN / --mongosh-bin). Empty means look up "mongosh" on PATH.
+func MongoshBin() string { return strings.TrimSpace(viper.GetString(KeyMongoshBin)) }

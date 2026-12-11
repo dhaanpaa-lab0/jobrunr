@@ -66,8 +66,8 @@ func RenderCommand(tool *toolmanager.Tool, args map[string]any) (toolmanager.Ren
 		if embeddedEnv, err = embeddedConnEnv(); err != nil {
 			return toolmanager.Rendered{}, err
 		}
-		// Lua and JavaScript tools may use the stored SQLite and DuckDB connections.
-		if tool.IsLua() || tool.IsJS() {
+		// JavaScript tools may use the stored SQLite and DuckDB connections.
+		if tool.IsJS() {
 			rendered.Env = append(rendered.Env, embeddedEnv...)
 		}
 	}
@@ -119,22 +119,40 @@ func RenderCommand(tool *toolmanager.Tool, args map[string]any) (toolmanager.Ren
 	return rendered, nil
 }
 
+// resolveConnection turns a stored connection name into the job environment
+// entries that carry it (see sqlrun.Conn.Env).
+func resolveConnection(name string) ([]string, error) {
+	c, err := jobQueue.GetConnection(name)
+	if err != nil {
+		return nil, err
+	}
+	return sqlrun.Conn{Driver: c.Driver, Host: c.Host, Port: c.Port, Database: c.Database, User: c.User,
+		Password: c.Password, SSLMode: c.SSLMode, AuthSource: c.AuthSource, OSAuth: c.OSAuth}.Env(), nil
+}
+
 func renderMain(tool *toolmanager.Tool, args map[string]any, globals map[string]string) (toolmanager.Rendered, error) {
 	if tool.IsSQL() {
-		return tool.RenderSQL(args, globals, func(name string) ([]string, error) {
-			c, err := jobQueue.GetConnection(name)
-			if err != nil {
-				return nil, err
-			}
-			return sqlrun.Conn{Driver: c.Driver, Host: c.Host, Port: c.Port, Database: c.Database, User: c.User,
-				Password: c.Password, SSLMode: c.SSLMode, AuthSource: c.AuthSource, OSAuth: c.OSAuth}.Env(), nil
-		})
+		return tool.RenderSQL(args, globals, resolveConnection)
+	}
+	if tool.IsMongosh() {
+		return tool.RenderMongosh(args, globals, resolveConnection)
 	}
 	return tool.Render(args, globals)
 }
 
+// storedConnectionDriver tells toolmanager the driver of a stored connection,
+// so a mongosh tool naming a non-MongoDB connection is refused when saved.
+func storedConnectionDriver(name string) (string, bool) {
+	c, err := jobQueue.GetConnection(name)
+	if err != nil {
+		return "", false
+	}
+	d, _ := sqlrun.NormalizeDriver(c.Driver)
+	return d, true
+}
+
 // embeddedConnEnv is the job Env entry listing the stored SQLite and DuckDB
-// connections that Lua and JavaScript scripts may use.
+// connections that JavaScript scripts may use.
 func embeddedConnEnv() ([]string, error) {
 	conns, err := jobQueue.ListConnections()
 	if err != nil {

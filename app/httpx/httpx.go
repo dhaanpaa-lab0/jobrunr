@@ -1,4 +1,4 @@
-// Package httpx is the small HTTP client behind the `http` object of Lua and
+// Package httpx is the small HTTP client behind the `http` object of
 // JavaScript scripts: GET and POST requests with a size and time limit.
 package httpx
 

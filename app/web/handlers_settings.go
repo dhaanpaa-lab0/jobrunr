@@ -15,7 +15,12 @@ func settingsPage(c *fiber.Ctx) error {
 		log.Errorf("settings: %v", err)
 		return fiber.NewError(fiber.StatusInternalServerError, "could not load settings")
 	}
-	return render(c, SettingsPage(settings))
+	editors, err := editorsView(c, "")
+	if err != nil {
+		log.Errorf("settings: editors: %v", err)
+		editors = nil
+	}
+	return render(c, SettingsPage(settings, editors))
 }
 
 func settingsCreate(c *fiber.Ctx) error {

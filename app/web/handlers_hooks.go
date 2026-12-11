@@ -21,7 +21,7 @@ func hooksPage(c *fiber.Ctx) error {
 			e.Script = "" // the text lives in the file
 		}
 	}
-	return render(c, HooksPage(g, c.Query("notice"), problem))
+	return render(c, HooksPage(g, c.Query("notice"), problem, editorUI(c)))
 }
 
 func hooksSave(c *fiber.Ctx) error {

@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v2/log"
 	"nexussds.com/jobrunr/app/backend"
 	"nexussds.com/jobrunr/app/backend/toolmanager"
+	"nexussds.com/jobrunr/app/sqlrun"
 )
 
 func toolsPage(c *fiber.Ctx) error {
@@ -20,8 +21,14 @@ func toolsPage(c *fiber.Ctx) error {
 	return render(c, ToolsPage(files, c.Query("notice")))
 }
 
+// withEditors adds the Edit Script button setup to a tool form.
+func withEditors(c *fiber.Ctx, f ToolForm) ToolForm {
+	f.Editor = editorUI(c)
+	return f
+}
+
 func toolNewPage(c *fiber.Ctx) error {
-	return render(c, ToolFormPage(withConnections(ToolForm{New: true, Mode: "command", Params: []ParamForm{}})))
+	return render(c, ToolFormPage(withEditors(c, withConnections(ToolForm{New: true, Mode: "command", Params: []ParamForm{}}))))
 }
 
 func toolEditPage(c *fiber.Ctx) error {
@@ -32,7 +39,7 @@ func toolEditPage(c *fiber.Ctx) error {
 		}
 		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
 	}
-	return render(c, ToolFormPage(withConnections(formFromToolFile(*tf))))
+	return render(c, ToolFormPage(withEditors(c, withConnections(formFromToolFile(*tf)))))
 }
 
 // toolFromForm builds a tool definition from the posted form. Only the fields
@@ -59,8 +66,12 @@ func toolFromForm(c *fiber.Ctx) toolmanager.Tool {
 		t.Connection = c.FormValue("connection")
 	case "js":
 		text(&t.JS, &t.JSFile, "js")
+	case "mongosh":
+		text(&t.Mongosh, &t.MongoshFile, "mongosh")
+		t.Connection = c.FormValue("connection")
 	case "lua":
-		text(&t.Lua, &t.LuaFile, "lua")
+		// Lua was removed; flag it so validation rejects it with a migration message.
+		t.RemovedLua = "lua"
 	case "script":
 		text(&t.Script, &t.ScriptFile, "script")
 		t.Shell = c.FormValue("shell")
@@ -153,11 +164,15 @@ func toolFileError(c *fiber.Ctx, err error) error {
 	return flashError(c, fiber.StatusInternalServerError, "could not save tool file")
 }
 
-// withConnections adds the stored connection names to the tool form.
+// withConnections adds the stored connection names to the tool form (and, for
+// mongosh tools, the MongoDB ones).
 func withConnections(f ToolForm) ToolForm {
 	if list, err := backend.Queue().ListConnections(); err == nil {
 		for _, c := range list {
 			f.Connections = append(f.Connections, c.Name)
+			if d, _ := sqlrun.NormalizeDriver(c.Driver); d == sqlrun.DriverMongoDB {
+				f.MongoConnections = append(f.MongoConnections, c.Name)
+			}
 		}
 	}
 	return f

@@ -1,16 +1,19 @@
 title: Event scripts example (before/after)
-command: echo "the tool itself runs here"
+script: |
+    echo "Run this"
+    echo "........"
 before:
-  lang: lua
-  script: |
-    print("starting " .. tool_name .. " as job " .. job_id)
-    print("site setting: " .. tostring(global.SITE) .. ", home: " .. env("HOME"))
+    lang: js
+    script: |
+        console.log("starting " + tool_name + " as job " + job_id);
+        console.log("site setting: " + global.SITE + ", home: " + env("HOME"));
+        console.log("1234");
 after:
-  lang: js
-  script: |
-    console.log(event, tool_name, job_id, "finished with status", job_status)
-    // Report the result to a web service (uncomment and set a real URL):
-    // const r = http.post("https://example.com/hook", {tool: tool_name, job: job_id, status: job_status});
-    // console.log("webhook:", r.status, r.ok ? r.json() : r.body)
+    lang: js
+    script: |
+        console.log(event, tool_name, job_id, "finished with status", job_status)
+        // Report the result to a web service (uncomment and set a real URL):
+        // const r = http.post("https://example.com/hook", {tool: tool_name, job: job_id, status: job_status});
+        // console.log("webhook:", r.status, r.ok ? r.json() : r.body)
 timeout: 1m
 tool_parameters: []

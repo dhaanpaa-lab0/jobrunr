@@ -7,6 +7,10 @@ port: 8089             # JOBRUNR_PORT / --port
 workers: 4             # JOBRUNR_WORKERS / --workers
 retention_days: 30     # JOBRUNR_RETENTION_DAYS / --retention-days (0 keeps everything)
 
+# disable_external_editor: false   # JOBRUNR_DISABLE_EXTERNAL_EDITOR / --disable-external-editor (never spawn local editors)
+
+# mongosh_bin: /usr/local/bin/mongosh   # JOBRUNR_MONGOSH_BIN / --mongosh-bin (default: mongosh on PATH)
+
 # public_url: https://jobs.example.com   # JOBRUNR_PUBLIC_URL (behind a reverse proxy)
 
 # Authentication is normally set up on the Authentication page. These only seed the

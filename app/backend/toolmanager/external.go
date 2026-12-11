@@ -27,8 +27,8 @@ func (t *Tool) externalRefs() []struct {
 	}{
 		{&t.Script, &t.ScriptFile, "script_file"},
 		{&t.SQL, &t.SQLFile, "sql_file"},
-		{&t.Lua, &t.LuaFile, "lua_file"},
 		{&t.JS, &t.JSFile, "js_file"},
+		{&t.Mongosh, &t.MongoshFile, "mongosh_file"},
 		{&t.Before.Script, &t.Before.File, "before.file"},
 		{&t.After.Script, &t.After.File, "after.file"},
 		{&t.BeforeFile.Script, &t.BeforeFile.File, "before_file.file"},
@@ -46,9 +46,10 @@ func (t *Tool) HasExternal() bool {
 	return false
 }
 
-// readExternal reads a script file named relative to the tools folder.
-// Absolute paths, ".." and symlinks leading outside the folder are refused.
-func readExternal(ref string) (string, error) {
+// cleanExternalRef validates a script file name and returns it cleaned. It
+// must be a relative path inside the tools folder (no absolute paths, "..",
+// or tool definitions).
+func cleanExternalRef(ref string) (string, error) {
 	n := strings.ReplaceAll(strings.TrimSpace(ref), "\\", "/")
 	if n == "" || strings.HasPrefix(n, "/") || (len(n) > 1 && n[1] == ':') || strings.ContainsRune(n, 0) {
 		return "", fmt.Errorf("script file %q must be a relative path inside the tools folder", ref)
@@ -60,6 +61,61 @@ func readExternal(ref string) (string, error) {
 	}
 	if strings.HasSuffix(n, toolSuffix) {
 		return "", fmt.Errorf("script file %q cannot be a tool definition", ref)
+	}
+	return n, nil
+}
+
+// ResolveExternalFile returns the absolute path of a script file in the tools
+// folder, with the same containment rules as reading it when a tool runs.
+// With create, a missing file (and its folders) is created empty.
+func ResolveExternalFile(ref string, create bool) (string, error) {
+	n, err := cleanExternalRef(ref)
+	if err != nil {
+		return "", err
+	}
+	dir, err := filepath.Abs(persistence.SpecialFolders["tools"])
+	if err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	info, err := root.Stat(n)
+	if errors.Is(err, os.ErrNotExist) && create {
+		if d := path.Dir(n); d != "." {
+			if err := root.MkdirAll(d, 0o755); err != nil {
+				return "", fmt.Errorf("script file %q: cannot create its folder (%v)", ref, errors.Unwrap(err))
+			}
+		}
+		f, cerr := root.OpenFile(n, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if cerr != nil && !errors.Is(cerr, os.ErrExist) {
+			return "", fmt.Errorf("script file %q: cannot create it (%v)", ref, errors.Unwrap(cerr))
+		}
+		if f != nil {
+			f.Close()
+		}
+		info, err = root.Stat(n)
+	}
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("script file %q not found in the tools folder", ref)
+		}
+		return "", fmt.Errorf("script file %q: cannot use it (%v)", ref, errors.Unwrap(err))
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("script file %q is not a regular file", ref)
+	}
+	return filepath.Join(dir, filepath.FromSlash(n)), nil
+}
+
+// readExternal reads a script file named relative to the tools folder.
+// Absolute paths, ".." and symlinks leading outside the folder are refused.
+func readExternal(ref string) (string, error) {
+	n, err := cleanExternalRef(ref)
+	if err != nil {
+		return "", err
 	}
 	dir, err := filepath.Abs(persistence.SpecialFolders["tools"])
 	if err != nil {

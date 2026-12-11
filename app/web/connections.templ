@@ -62,7 +62,7 @@ templ ConnectionsPage(conns []queue.Connection, f ConnectionForm, notice string,
 	@Layout("connections", "Connections") {
 		@Card("Database Connections") {
 			<p class="text-muted">
-				Stored connections are used by SQL tools (PostgreSQL, MariaDB, MongoDB, SQLite and DuckDB) and by Lua/JavaScript tools (SQLite and DuckDB) (see <a href="/tools">Tool Files</a>). Passwords are stored
+				Stored connections are used by SQL tools (PostgreSQL, MariaDB, MongoDB, SQLite and DuckDB), by <code>mongosh</code> tools (MongoDB only; the host may also be a full <code>mongodb://</code> or <code>mongodb+srv://</code> URI) and by JavaScript tools (SQLite and DuckDB) (see <a href="/tools">Tool Files</a>). Passwords are stored
 				encrypted in the server's database file and are never displayed again.
 			</p>
 			if notice != "" {

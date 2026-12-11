@@ -2,7 +2,7 @@ package web
 
 import "nexussds.com/jobrunr/app/queue"
 
-templ SettingsPage(settings []queue.Setting) {
+templ SettingsPage(settings []queue.Setting, editors *EditorsView) {
 	@Layout("settings", "Settings") {
 		@Card("Global Settings") {
 			<p class="text-muted">
@@ -49,6 +49,9 @@ templ SettingsPage(settings []queue.Setting) {
 					</tbody>
 				</table>
 			</div>
+		}
+		if editors != nil {
+			@EditorsCard(*editors)
 		}
 	}
 }

@@ -566,22 +566,34 @@ func TestOutputFileManager(t *testing.T) {
 func TestToolScriptFileFromEditor(t *testing.T) {
 	app := newApp(t)
 	dir := persistence.SpecialFolders["tools"]
-	os.WriteFile(filepath.Join(dir, "ext.lua"), []byte("print('from file')\n"), 0o644)
-	form := url.Values{"name": {"extlua"}, "title": {"Ext"}, "mode": {"lua"}, "lua": {"print('ignored')"}, "file": {"ext.lua"}}
+	os.WriteFile(filepath.Join(dir, "ext.js"), []byte("console.log('from file')\n"), 0o644)
+	form := url.Values{"name": {"extjs"}, "title": {"Ext"}, "mode": {"js"}, "js": {"console.log('ignored')"}, "file": {"ext.js"}}
 	if r := do(t, app, "POST", "/tools", form, true); r.status != 200 && r.status != 204 {
 		t.Fatalf("create: %d %q", r.status, r.body)
 	}
-	raw, _ := os.ReadFile(filepath.Join(dir, "extlua.tool.yaml"))
-	if !strings.Contains(string(raw), "lua_file: ext.lua") || strings.Contains(string(raw), "ignored") || strings.Contains(string(raw), "from file") {
+	raw, _ := os.ReadFile(filepath.Join(dir, "extjs.tool.yaml"))
+	if !strings.Contains(string(raw), "js_file: ext.js") || strings.Contains(string(raw), "ignored") || strings.Contains(string(raw), "from file") {
 		t.Fatalf("yaml:\n%s", raw)
 	}
-	edit := do(t, app, "GET", "/tools/extlua/edit", nil, false)
-	if !strings.Contains(edit.body, `value="ext.lua"`) || strings.Contains(edit.body, "from file") {
+	edit := do(t, app, "GET", "/tools/extjs/edit", nil, false)
+	if !strings.Contains(edit.body, `value="ext.js"`) || strings.Contains(edit.body, "from file") {
 		t.Fatalf("editor should show only the file reference")
 	}
-	bad := url.Values{"name": {"extbad"}, "title": {"Bad"}, "mode": {"lua"}, "file": {"../x.lua"}}
+	bad := url.Values{"name": {"extbad"}, "title": {"Bad"}, "mode": {"js"}, "file": {"../x.js"}}
 	if r := do(t, app, "POST", "/tools", bad, true); r.status == 200 || r.status == 204 {
 		t.Fatalf("path escape accepted: %d", r.status)
+	}
+}
+
+func TestLuaToolRejected(t *testing.T) {
+	app := newApp(t)
+	form := url.Values{"name": {"oldlua"}, "title": {"Old"}, "mode": {"lua"}, "lua": {"print(1)"}}
+	r := do(t, app, "POST", "/tools", form, true)
+	if r.status < 400 || r.status >= 500 {
+		t.Fatalf("lua tool accepted: %d %q", r.status, r.body)
+	}
+	if _, err := os.Stat(filepath.Join(persistence.SpecialFolders["tools"], "oldlua.tool.yaml")); err == nil {
+		t.Fatal("a Lua tool was saved")
 	}
 }
 
@@ -591,8 +603,8 @@ func TestGlobalHooksEditorAndRun(t *testing.T) {
 		t.Fatalf("page: %d", r.status)
 	}
 	// A bad script is refused with an alert in the flash area, and nothing is saved.
-	bad := do(t, app, "PUT", "/hooks", url.Values{"before_lang": {"lua"}, "before_script": {"for do"}}, true)
-	if bad.status != 422 || bad.header.Get("HX-Retarget") != "#flash" || !strings.Contains(bad.body, "Lua syntax error") {
+	bad := do(t, app, "PUT", "/hooks", url.Values{"before_lang": {"js"}, "before_script": {"function ("}}, true)
+	if bad.status != 422 || bad.header.Get("HX-Retarget") != "#flash" || !strings.Contains(bad.body, "JavaScript syntax error") {
 		t.Fatalf("bad: %d %v %q", bad.status, bad.header, bad.body)
 	}
 	ok := do(t, app, "PUT", "/hooks", url.Values{

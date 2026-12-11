@@ -31,6 +31,7 @@ func SetupRoutes(app *fiber.App) {
 	api.Put("/global_hooks", putGlobalHooksHandler)
 
 	jobQueue = openQueue()
+	toolmanager.ConnectionDriverLookup = storedConnectionDriver
 	api.Post("/jobs", enqueueJobHandler)
 	api.Get("/jobs", listJobsHandler)
 	api.Get("/jobs/:id", getJobHandler)
@@ -39,6 +40,11 @@ func SetupRoutes(app *fiber.App) {
 	api.Get("/settings", listSettingsHandler)
 	api.Put("/settings/:key", putSettingHandler)
 	api.Delete("/settings/:key", deleteSettingHandler)
+	api.Get("/editors", listEditorsHandler)
+	api.Post("/editors/launch", LaunchEditorHandler)
+	api.Put("/editors/:id", putEditorHandler)
+	api.Delete("/editors/:id", deleteEditorHandler)
+	api.Put("/editor_settings", putEditorSettingsHandler)
 	api.Get("/connections", listConnectionsHandler)
 	api.Put("/connections/:name", putConnectionHandler)
 	api.Delete("/connections/:name", deleteConnectionHandler)

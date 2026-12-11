@@ -1,0 +1,19 @@
+title: mongosh - Count documents in a collection
+# Runs with the mongosh program (install the MongoDB Shell, or set JOBRUNR_MONGOSH_BIN).
+# Only stored MongoDB connections can be used. Parameters are read from process.env.<name>
+# and global settings from process.env.GLOBAL_<KEY>.
+connection: "{{.db}}"
+mongosh: |
+    const name = process.env.collection;
+    const n = db.getCollection(name).countDocuments({});
+    print(`${name}: ${n} document(s) in ${db.getName()}`);
+timeout: 1m
+tool_parameters:
+  - param_name: db
+    param_label: MongoDB connection
+    param_type: connection
+    param_driver: mongodb
+    param_options: {}
+  - param_name: collection
+    param_label: Collection
+    param_options: {}

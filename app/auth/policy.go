@@ -40,12 +40,16 @@ var rules = []rule{
 	// Administrators: tools, connections, hooks, settings, authentication.
 	{prefix: "/settings", role: RoleAdmin},
 	{prefix: "/hooks", role: RoleAdmin},
+	{prefix: "/editors", role: RoleAdmin},
+	{prefix: "/editor-settings", role: RoleAdmin},
 	{prefix: "/connections", role: RoleAdmin},
 	{prefix: "/tools", role: RoleAdmin},
 	{prefix: "/security", role: RoleAdmin},
 	{prefix: "/api/tool_files", role: RoleAdmin},
 	{prefix: "/api/global_hooks", role: RoleAdmin},
 	{prefix: "/api/settings", role: RoleAdmin},
+	{prefix: "/api/editors", role: RoleAdmin},
+	{prefix: "/api/editor_settings", role: RoleAdmin},
 	{prefix: "/api/connections", role: RoleAdmin},
 }
 

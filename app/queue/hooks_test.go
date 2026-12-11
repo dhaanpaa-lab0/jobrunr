@@ -1,6 +1,8 @@
 package queue
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,7 +49,6 @@ func TestHooksSeeEventVariables(t *testing.T) {
 		lang, before, after string
 	}{
 		{HookBash, `echo "$event $tool_name $job_id $GLOBAL_SITE $who $JOBRUNR_HOOK_ENV"`, `echo "$event $tool_name $job_id $job_status [$job_status]"`},
-		{HookLua, `print(event, tool_name, job_id, global.SITE, args.who, env("JOBRUNR_HOOK_ENV"), job_status)`, `print(event, tool_name, job_id, job_status)`},
 		{HookJS, `console.log(event, tool_name, job_id, global.SITE, args.who, env("JOBRUNR_HOOK_ENV"), job_status)`, `console.log(event, tool_name, job_id, job_status)`},
 	} {
 		j, err := q.Enqueue("MYTOOL", Spec{Command: "echo main", Before: []Hook{{Lang: tc.lang, Script: tc.before, Global: g, Args: a}}, After: []Hook{{Lang: tc.lang, Script: tc.after, Global: g, Args: a}}}, nil)
@@ -59,9 +60,6 @@ func TestHooksSeeEventVariables(t *testing.T) {
 		}
 		out := output(t, q, j.ID)
 		sep := " "
-		if tc.lang == HookLua {
-			sep = "\t"
-		}
 		join := func(p ...string) string { return strings.Join(p, sep) }
 		wantBefore := "[before] " + join("before", "MYTOOL", j.ID, "hq", "ann", "envval")
 		wantAfter := "[after] " + join("after", "MYTOOL", j.ID, "complete")
@@ -83,7 +81,7 @@ func TestBeforeFailureSkipsJobAfterSeesFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer q.Close()
-	j, _ := q.Enqueue("T", Spec{Command: "echo main", Before: []Hook{{Lang: HookLua, Script: `error("nope")`}}, After: []Hook{{Lang: HookBash, Script: `echo "status=$job_status"`}}}, nil)
+	j, _ := q.Enqueue("T", Spec{Command: "echo main", Before: []Hook{{Lang: HookJS, Script: `throw new Error("nope")`}}, After: []Hook{{Lang: HookBash, Script: `echo "status=$job_status"`}}}, nil)
 	got := finished(t, q, j.ID)
 	out := output(t, q, j.ID)
 	if got.Status != StatusFailed || strings.Contains(out, "main") || !strings.Contains(out, "before script failed") || !strings.Contains(out, "[after] status=failed") {
@@ -101,9 +99,20 @@ func TestAfterFailureKeepsStatusAndSeesFailedJob(t *testing.T) {
 	if got := finished(t, q, ok.ID); got.Status != StatusComplete || !strings.Contains(output(t, q, ok.ID), "after script failed") {
 		t.Fatalf("status %s:\n%s", got.Status, output(t, q, ok.ID))
 	}
-	lua, _ := q.Enqueue("T", Spec{Command: "exit 3", Shell: "sh", After: []Hook{{Lang: HookLua, Script: `print(job_status)`}}}, nil)
-	if got := finished(t, q, lua.ID); got.Status != StatusFailed || !strings.Contains(output(t, q, lua.ID), "[after] failed") {
-		t.Fatalf("status %s:\n%s", got.Status, output(t, q, lua.ID))
+	failed, _ := q.Enqueue("T", Spec{Command: "exit 3", Shell: "sh", After: []Hook{{Lang: HookJS, Script: `console.log(job_status)`}}}, nil)
+	if got := finished(t, q, failed.ID); got.Status != StatusFailed || !strings.Contains(output(t, q, failed.ID), "[after] failed") {
+		t.Fatalf("status %s:\n%s", got.Status, output(t, q, failed.ID))
+	}
+}
+
+func TestLegacyLuaIsRejected(t *testing.T) {
+	err := RunHook(context.Background(), Hook{Lang: "lua", Script: "print(1)"}, HookEvent{Name: "before"}, func(string) {})
+	if !errors.Is(err, ErrLuaRemoved) {
+		t.Fatalf("hook: %v", err)
+	}
+	err, ok := ExecInProcess(context.Background(), "@lua", "print(1)", nil, func(string) {})
+	if !ok || !errors.Is(err, ErrLuaRemoved) {
+		t.Fatalf("job: %v %v", err, ok)
 	}
 }
 

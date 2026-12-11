@@ -10,7 +10,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 	"nexussds.com/jobrunr/app/jsrun"
-	"nexussds.com/jobrunr/app/luarun"
 	"nexussds.com/jobrunr/app/persistence"
 	"nexussds.com/jobrunr/app/sqlrun"
 )
@@ -87,6 +86,9 @@ func ReadToolFile(name string) (*ToolFile, error) {
 }
 
 func validate(t *Tool) error {
+	if t.usesRemovedLua() {
+		return errors.Join(ErrInvalidTool, errLuaToolRemoved)
+	}
 	restore, err := t.loadExternal()
 	if err != nil {
 		return errors.Join(ErrInvalidTool, err)
@@ -102,27 +104,30 @@ func validate(t *Tool) error {
 	}
 	t.SQL = strings.ReplaceAll(t.SQL, "\r\n", "\n")
 	t.Connection = strings.TrimSpace(t.Connection)
-	t.Lua = strings.ReplaceAll(t.Lua, "\r\n", "\n")
 	t.JS = strings.ReplaceAll(t.JS, "\r\n", "\n")
-	if !t.IsSQL() || t.IsLua() || t.IsJS() {
+	t.Mongosh = strings.ReplaceAll(t.Mongosh, "\r\n", "\n")
+	if !t.IsSQL() || t.IsJS() || t.IsMongosh() {
 		t.CSV = false // only meaningful for SQL/MongoDB tools
 	}
 	hasScript := strings.TrimSpace(t.Script) != ""
-	if t.IsJS() {
-		if t.Command != "" || hasScript || t.IsSQL() || t.IsLua() {
-			return errors.Join(ErrInvalidTool, errors.New("a JavaScript tool cannot also have a command, script, SQL or Lua"))
+	if t.IsMongosh() {
+		if t.Command != "" || hasScript || t.IsSQL() || t.IsJS() {
+			return errors.Join(ErrInvalidTool, errors.New("a mongosh tool cannot also have a command, script, SQL or JavaScript"))
+		}
+		if t.Connection == "" {
+			return errors.Join(ErrInvalidTool, errors.New("a mongosh tool needs a MongoDB connection (a stored connection name, or {{.param}})"))
+		}
+		if err := t.checkMongoshConnection(); err != nil {
+			return errors.Join(ErrInvalidTool, err)
+		}
+		t.Script, t.Shell, t.SQL, t.JS = "", "", "", ""
+		hasScript = false
+	} else if t.IsJS() {
+		if t.Command != "" || hasScript || t.IsSQL() {
+			return errors.Join(ErrInvalidTool, errors.New("a JavaScript tool cannot also have a command, script or SQL"))
 		}
 		if err := jsrun.Check(t.JS); err != nil {
 			return errors.Join(ErrInvalidTool, errors.New("JavaScript syntax error: "+err.Error()))
-		}
-		t.Script, t.Shell, t.SQL, t.Connection = "", "", "", ""
-		hasScript = false
-	} else if t.IsLua() {
-		if t.Command != "" || hasScript || t.IsSQL() {
-			return errors.Join(ErrInvalidTool, errors.New("a Lua tool cannot also have a command, script or SQL"))
-		}
-		if err := luarun.Check(t.Lua); err != nil {
-			return errors.Join(ErrInvalidTool, errors.New("Lua syntax error: "+err.Error()))
 		}
 		t.Script, t.Shell, t.SQL, t.Connection = "", "", "", ""
 		hasScript = false
@@ -139,12 +144,12 @@ func validate(t *Tool) error {
 		t.SQL, t.Connection = "", "" // only meaningful for SQL tools
 		switch {
 		case t.Command == "" && !hasScript:
-			return errors.Join(ErrInvalidTool, errors.New("a command or a script is required (or choose SQL, Lua or JavaScript and enter a script)"))
+			return errors.Join(ErrInvalidTool, errors.New("a command or a script is required (or choose SQL or JavaScript and enter a script)"))
 		case t.Command != "" && hasScript:
 			return errors.Join(ErrInvalidTool, errors.New("use either a command or a script, not both"))
 		}
 	}
-	if !t.IsSQL() && !t.IsLua() && !t.IsJS() && !hasScript {
+	if !t.IsSQL() && !t.IsJS() && !t.IsMongosh() && !hasScript {
 		t.Script, t.Shell = "", "" // a shell only applies to scripts
 	} else if hasScript && t.Shell != "" && !shellNamePattern.MatchString(t.Shell) {
 		return errors.Join(ErrInvalidTool, errors.New("invalid shell: use an interpreter name such as sh or bash"))
@@ -179,6 +184,16 @@ func validate(t *Tool) error {
 					return errors.Join(ErrInvalidTool, errors.New("parameter "+p.ParamName+": unknown driver "+p.ParamDriver))
 				}
 				p.ParamDriver = d
+			}
+			if t.IsMongosh() {
+				// A mongosh tool only works with MongoDB: a blank filter becomes mongodb.
+				switch p.ParamDriver {
+				case "":
+					p.ParamDriver = sqlrun.DriverMongoDB
+				case sqlrun.DriverMongoDB:
+				default:
+					return errors.Join(ErrInvalidTool, errors.New("parameter "+p.ParamName+": a mongosh tool can only use MongoDB connections (param_driver must be mongodb)"))
+				}
 			}
 			p.ParamOptions = nil // the connections are the options
 		default:

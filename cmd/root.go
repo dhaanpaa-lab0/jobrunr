@@ -48,10 +48,15 @@ func init() {
 	f.Int("workers", config.DefaultWorkers, "jobs that may run at once (JOBRUNR_WORKERS)")
 	f.Int("retention-days", config.DefaultRetentionDays, "delete finished jobs older than this many days; 0 keeps all (JOBRUNR_RETENTION_DAYS)")
 
+	f.Bool("disable-external-editor", false, "never launch local editors for scripts, even on localhost (JOBRUNR_DISABLE_EXTERNAL_EDITOR)")
+
+	f.String("mongosh-bin", "", "MongoDB Shell executable for mongosh tools; default: mongosh on PATH (JOBRUNR_MONGOSH_BIN)")
+
 	// A flag overrides everything else only when it was actually set.
 	for flag, key := range map[string]string{
 		"brand": config.KeyBrand, "port": config.KeyPort,
 		"workers": config.KeyWorkers, "retention-days": config.KeyRetentionDays,
+		"disable-external-editor": config.KeyDisableExternalEditor, "mongosh-bin": config.KeyMongoshBin,
 	} {
 		if err := viper.BindPFlag(key, f.Lookup(flag)); err != nil {
 			panic(err)

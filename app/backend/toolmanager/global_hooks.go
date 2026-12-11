@@ -102,7 +102,7 @@ func WriteGlobalHooks(g GlobalHooks) error {
 	return os.WriteFile(p, out, 0o644)
 }
 
-// Embedded reports whether a global script is Lua or JavaScript.
+// Embedded reports whether a global script is JavaScript.
 func (g GlobalHooks) Embedded() bool { return g.asTool().UsesEmbeddedScripts() }
 
 // Render builds the global before and after hooks, labelled so their output

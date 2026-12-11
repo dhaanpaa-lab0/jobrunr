@@ -26,21 +26,26 @@ type Tool struct {
 	// server's output folder, downloadable from the UI and the job API.
 	CSV        bool   `yaml:"csv,omitempty" json:"csv,omitempty"`
 	Connection string `yaml:"connection,omitempty" json:"connection,omitempty"`
-	// Lua is a script run in-process by an embedded Lua interpreter (no shell
-	// needed). Parameters are in the `args` table and global settings in `global`.
-	Lua string `yaml:"lua,omitempty" json:"lua,omitempty"`
+	// RemovedLua and RemovedLuaFile only exist to detect definitions that still
+	// use the removed Lua support, so they can be rejected with a clear message.
+	RemovedLua     string `yaml:"lua,omitempty" json:"lua,omitempty"`
+	RemovedLuaFile string `yaml:"lua_file,omitempty" json:"lua_file,omitempty"`
 	// JS is a JavaScript run in-process by an embedded interpreter (no shell
 	// needed). Parameters are in `args`, global settings in `global`, and the
 	// `fs` object reads and writes files in the ./storage folder.
 	JS string `yaml:"js,omitempty" json:"js,omitempty"`
-	// ScriptFile, SQLFile, LuaFile and JSFile take the multi-line script from a
+	// Mongosh is a MongoDB Shell script run with the mongosh program against the
+	// stored MongoDB connection named by Connection; see RenderMongosh.
+	Mongosh string `yaml:"mongosh,omitempty" json:"mongosh,omitempty"`
+	// ScriptFile, SQLFile and JSFile take the multi-line script from a
 	// file instead of inline text: a path relative to the tools folder, read each
 	// time the tool is used. Use either the inline field or its file, not both.
 	ScriptFile string `yaml:"script_file,omitempty" json:"script_file,omitempty"`
 	SQLFile    string `yaml:"sql_file,omitempty" json:"sql_file,omitempty"`
-	LuaFile    string `yaml:"lua_file,omitempty" json:"lua_file,omitempty"`
 	JSFile     string `yaml:"js_file,omitempty" json:"js_file,omitempty"`
-	// Before and After are optional scripts (bash, js or lua) that run around
+	// MongoshFile is the mongosh equivalent: a script in the tools folder.
+	MongoshFile string `yaml:"mongosh_file,omitempty" json:"mongosh_file,omitempty"`
+	// Before and After are optional scripts (bash or js) that run around
 	// the tool's own script. See EventScript.
 	Before EventScript `yaml:"before,omitempty" json:"before,omitempty"`
 	After  EventScript `yaml:"after,omitempty" json:"after,omitempty"`
@@ -77,7 +82,8 @@ type ToolParameter struct {
 	// ParamOptions, a dropdown of fixed options.
 	ParamType string `yaml:"param_type,omitempty" json:"param_type,omitempty"`
 	// ParamDriver limits a connection dropdown to one driver (postgres,
-	// mariadb, mongodb or duckdb); empty lists every connection.
+	// mariadb, mongodb or duckdb); empty lists every connection. On a mongosh
+	// tool it is always mongodb.
 	ParamDriver string `yaml:"param_driver,omitempty" json:"param_driver,omitempty"`
 }
 
@@ -150,15 +156,18 @@ func (t *Tool) Render(args map[string]any, globals map[string]string) (Rendered,
 	if t.fileErr != nil {
 		return Rendered{}, t.fileErr
 	}
+	if t.usesRemovedLua() {
+		return Rendered{}, errLuaToolRemoved
+	}
 	hasCmd, hasScript := strings.TrimSpace(t.Command) != "", strings.TrimSpace(t.Script) != ""
 	if t.IsJS() {
 		return t.renderJS(args, globals)
 	}
-	if t.IsLua() {
-		return t.renderLua(args, globals)
-	}
 	if t.IsSQL() {
 		return Rendered{}, fmt.Errorf("tool %q is a SQL tool; it needs a database connection (use RenderSQL)", t.Title)
+	}
+	if t.IsMongosh() {
+		return Rendered{}, fmt.Errorf("tool %q is a mongosh tool; it needs a MongoDB connection (use RenderMongosh)", t.Title)
 	}
 	switch {
 	case hasCmd && hasScript:

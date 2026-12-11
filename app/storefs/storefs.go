@@ -1,4 +1,4 @@
-// Package storefs is the file access that scripts (Lua and JavaScript tools)
+// Package storefs is the file access that scripts (JavaScript tools)
 // get: reading and writing files inside the storage folder and nowhere else.
 // It is built on os.Root, which refuses "..", absolute paths and symlinks that
 // lead outside the folder.

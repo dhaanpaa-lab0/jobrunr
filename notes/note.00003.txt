@@ -1,0 +1,17 @@
+Add external editor support for when the jobrunr is running on localhost for scripts. There should be a button anywhere a script is being edited to spawn an editor for editing the script. This is not for when the jobrunr is working behind a reverse proxy. 
+
+A list of editors should be configurable under the global server settings in the web ui.
+
+Also have tthe ability to select a default in the Web UI
+
+When the Edit script button is clicked it runs the default editor otherwise it will make the user select an editor
+
+
+The editors that should be seeded in are
+
+nvim-qt (Graphical NeoVim)
+nvim (Text Mode NeoVim)
+vim (Text Mode Vim)
+gvim (Graphical Vim)
+code (Visual Studio Code)
+

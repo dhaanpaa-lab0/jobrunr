@@ -31,7 +31,7 @@ func TestValidateJS(t *testing.T) {
 	for name, bad := range map[string]Tool{
 		"syntax":   {Title: "t", JS: "for ("},
 		"with cmd": {Title: "t", JS: "1", Command: "ls"},
-		"with lua": {Title: "t", JS: "1", Lua: "print(1)"},
+		"with lua": {Title: "t", JS: "1", RemovedLua: "print(1)"},
 	} {
 		if err := validate(&bad); !errors.Is(err, ErrInvalidTool) {
 			t.Errorf("%s: err = %v", name, err)

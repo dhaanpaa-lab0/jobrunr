@@ -13,7 +13,7 @@ var SpecialFolders = map[string]string{
 	"data":       "./data",
 	"output":     "./output",     // CSV results of SQL/MongoDB jobs
 	"user_exits": "./user_exits", // Code that can be run on certain events happening in the server
-	"storage":    "./storage",    // Used for both user exit scripts as well as JS and Lua scripts for file input and output
+	"storage":    "./storage",    // Used for both user exit scripts as well as JS scripts for file input and output
 }
 
 func init() {

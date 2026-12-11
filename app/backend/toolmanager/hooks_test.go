@@ -13,22 +13,22 @@ import (
 )
 
 func TestValidateEventScripts(t *testing.T) {
-	good := Tool{Title: "t", Command: "ls", Before: EventScript{Lang: " Lua ", Script: "print(1)"}, After: EventScript{Lang: "bash", Script: "echo hi"}}
+	good := Tool{Title: "t", Command: "ls", Before: EventScript{Lang: " JS ", Script: "console.log(1)"}, After: EventScript{Lang: "bash", Script: "echo hi"}}
 	if err := validate(&good); err != nil {
 		t.Fatal(err)
 	}
-	if good.Before.Lang != "lua" {
+	if good.Before.Lang != "js" {
 		t.Fatalf("lang not normalised: %q", good.Before.Lang)
 	}
-	empty := Tool{Title: "t", Command: "ls", Before: EventScript{Lang: "lua"}}
+	empty := Tool{Title: "t", Command: "ls", Before: EventScript{Lang: "js"}}
 	if err := validate(&empty); err != nil || !empty.Before.Empty() || empty.Before.Lang != "" {
 		t.Fatalf("an empty script should be dropped: %+v %v", empty.Before, err)
 	}
 	for name, bad := range map[string]Tool{
-		"no lang":    {Title: "t", Command: "ls", Before: EventScript{Script: "x"}},
-		"bad lang":   {Title: "t", Command: "ls", After: EventScript{Lang: "perl", Script: "x"}},
-		"lua syntax": {Title: "t", Command: "ls", Before: EventScript{Lang: "lua", Script: "for do"}},
-		"js syntax":  {Title: "t", Command: "ls", After: EventScript{Lang: "js", Script: "function ("}},
+		"no lang":   {Title: "t", Command: "ls", Before: EventScript{Script: "x"}},
+		"bad lang":  {Title: "t", Command: "ls", After: EventScript{Lang: "perl", Script: "x"}},
+		"lua":       {Title: "t", Command: "ls", Before: EventScript{Lang: "lua", Script: "print(1)"}},
+		"js syntax": {Title: "t", Command: "ls", After: EventScript{Lang: "js", Script: "function ("}},
 	} {
 		if err := validate(&bad); !errors.Is(err, ErrInvalidTool) {
 			t.Errorf("%s: err = %v", name, err)
@@ -50,14 +50,14 @@ func TestEventScriptYAMLRoundTrip(t *testing.T) {
 
 func TestRenderHooks(t *testing.T) {
 	tool := Tool{Title: "t", Command: "ls",
-		Before:         EventScript{Lang: "lua", Script: "print(args.who)"},
+		Before:         EventScript{Lang: "js", Script: "console.log(args.who)"},
 		After:          EventScript{Lang: "bash", Script: "echo done"},
 		ToolParameters: []ToolParameter{{ParamName: "who"}}}
 	before, after, err := tool.RenderHooks(map[string]any{"who": 7}, map[string]string{"SITE": "hq"}, []string{"X=1"})
 	if err != nil || before == nil || after == nil {
 		t.Fatalf("%v %v %v", before, after, err)
 	}
-	if before.Lang != queue.HookLua || before.Args["who"] != "7" || before.Global["SITE"] != "hq" || len(before.Env) != 1 {
+	if before.Lang != queue.HookJS || before.Args["who"] != "7" || before.Global["SITE"] != "hq" || len(before.Env) != 1 {
 		t.Fatalf("before = %+v", before)
 	}
 	if len(after.Env) != 0 {
@@ -104,7 +104,7 @@ func TestGlobalHooksFile(t *testing.T) {
 		t.Fatal("a js script is embedded")
 	}
 
-	if err := WriteGlobalHooks(GlobalHooks{Before: EventScript{Lang: "lua", Script: "for do"}}); !errors.Is(err, ErrInvalidTool) {
+	if err := WriteGlobalHooks(GlobalHooks{Before: EventScript{Lang: "js", Script: "function ("}}); !errors.Is(err, ErrInvalidTool) {
 		t.Fatalf("bad syntax should be refused: %v", err)
 	}
 	if g2, _ := ReadGlobalHooks(); g2.Before.Lang != "bash" {

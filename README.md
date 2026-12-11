@@ -17,6 +17,7 @@ requires no code changes.
 | Build / develop | Go 1.26.3+, [Task](https://taskfile.dev/installation/) (the `templ` tool is pinned in `go.mod` and run as `go tool templ`) |
 | Live reload (optional) | [air](https://github.com/air-verse/air) |
 | Run the bundled tools | `iperf3`, `ping`, `traceroute` on the host's `PATH` |
+| `mongosh` tools (optional) | The [MongoDB Shell](https://www.mongodb.com/docs/mongodb-shell/) (`mongosh`) on `PATH` or at `JOBRUNR_MONGOSH_BIN` |
 | Containers (optional) | Docker with buildx |
 
 ## Quick start
@@ -44,7 +45,7 @@ The CLI is built with [cobra](https://cobra.dev).
 | `jobrunr config` | Print the effective configuration (handy to check what wins) |
 | `jobrunr --help` | Usage and flags |
 
-Global flags: `--config <file>`, `--brand`, `--port`, `--workers`, `--retention-days`.
+Global flags: `--config <file>`, `--brand`, `--port`, `--workers`, `--retention-days`, `--disable-external-editor`, `--mongosh-bin`.
 
 ```sh
 ./jobrunr --port 9000 --workers 8
@@ -73,6 +74,8 @@ A missing default config file is fine; an explicit `--config` that doesn't exist
 | Port | `--port` | `JOBRUNR_PORT` | `port` | `8089` | Port to listen on |
 | Workers | `--workers` | `JOBRUNR_WORKERS` | `workers` | `4` | Queued jobs that may run at the same time |
 | Retention | `--retention-days` | `JOBRUNR_RETENTION_DAYS` | `retention_days` | `30` | Days to keep finished jobs; `0` keeps everything |
+| mongosh binary | `--mongosh-bin` | `JOBRUNR_MONGOSH_BIN` | `mongosh_bin` | `mongosh` on `PATH` | MongoDB Shell executable used by [mongosh tools](#mongosh-tools) |
+| Disable external editors | `--disable-external-editor` | `JOBRUNR_DISABLE_EXTERNAL_EDITOR` | `disable_external_editor` | `false` | Never launch local editors for scripts, even on localhost (see [External editors](#external-editors-localhost-only)) |
 
 Invalid values log a warning and fall back to the default.
 
@@ -220,15 +223,15 @@ commands on the host with the privileges of the server process.
 ## Scripts in external files
 
 Any multi-line script can live in its own file instead of inline YAML, which gives
-you syntax highlighting and normal editing for `.sh`, `.sql`, `.lua` and `.js`
+you syntax highlighting and normal editing for `.sh`, `.sql` and `.js`
 files. Use the file field that matches the type:
 
 | Inline field | File field   |
 |--------------|--------------|
 | `script`     | `script_file` |
 | `sql`        | `sql_file`    |
-| `lua`        | `lua_file`    |
 | `js`         | `js_file`     |
+| `mongosh`    | `mongosh_file` |
 
 ```yaml
 title: Nightly backup
@@ -243,57 +246,15 @@ shell: bash
   immediately. Templates (`{{.param}}`) in `script` and `sql` files work exactly
   as inline.
 - Use the inline field **or** its file, never both, and only one script type per
-  tool. Syntax (Lua/JS) is checked when the tool is saved; if the file later
+  tool. Syntax (JS) is checked when the tool is saved; if the file later
   disappears or breaks, running the tool fails with a message naming the file.
 - In the tool editor, enter the path in **Script file**; the text box is then
   ignored and the saved definition keeps only the reference. The API returns the
   file's content alongside `*_file`, and accepts that shape back unchanged.
-- See `tools/lua_external.tool.yaml`.
 
-## Lua tools
-
-A tool can be a [Lua](https://www.lua.org) script (Lua 5.1, via the pure-Go
-[gopher-lua](https://github.com/yuin/gopher-lua)) that runs inside Job Runner, so
-it needs no shell or interpreter on the host and behaves the same on every OS.
-Use a `lua:` field (or the **Lua** type in the tool editor); see
-`tools/lua_hello.tool.yaml`.
-
-```yaml
-title: Countdown
-lua: |-
-  for i = tonumber(args.count), 1, -1 do
-    print(i .. "...")
-    sleep(1)
-  end
-  printf("Hello, %s from %s!", args.name, global.SITE or "?")
-timeout: 1m
-tool_parameters:
-  - {param_name: name, param_label: Name}
-  - {param_name: count, param_label: Count}
-```
-
-- `args.<param>`: the tool parameters. They are always **strings**, so convert
-  with `tonumber()` for arithmetic and loops. `param_env` defaults apply.
-- `global.<KEY>`: the global settings.
-- Output: `print(...)` (tab-separated, like Lua) and `printf(fmt, ...)`; each line
-  streams live. An uncaught `error(...)` fails the job.
-- Helpers: `sleep(seconds)`, `env("NAME")` (server environment variable, `""` if
-  unset), `os.time()`, `os.clock()`, `os.date()`, plus the `string`, `table` and
-  `math` libraries.
-- The script is **not** a template: parameters arrive as data, never as code, so
-  they cannot inject anything (no `{{...}}` or quoting needed). Syntax errors are
-  rejected when the tool is saved.
-- `json.encode(value [, indent])` and `json.decode(text)`: a table with keys
-  `1..n` is an array, any other table an object, and an empty table is `[]`.
-  `json.null` is JSON null (decoded `null` becomes `json.null`, and it encodes
-  back to `null`). `json.decode` raises on bad input; wrap it in `pcall`.
-- Files and databases: `fs.*` and `db.*`, described under
-  [Files and databases in scripts](#files-and-databases-in-scripts).
-- Sandboxed: no `io`, no `os.execute`, no `require`/`dofile`/`load`, no network. Use
-  a `script` tool when you need to run programs.
-- `timeout` stops a running script (including `while true do end`);
-  `disable_immediate` works as for other tools. `command`, `script`, `sql` and
-  `lua` are mutually exclusive.
+> **Lua is no longer supported.** Tool files with `lua:` / `lua_file:`, event
+> scripts with `lang: lua` and jobs queued as Lua fail with a message to migrate
+> to JavaScript (`js:` / `js_file:`, `lang: js`).
 
 ## JavaScript tools
 
@@ -312,7 +273,7 @@ tool_parameters:
   - {param_name: text, param_label: Text}
 ```
 
-- `args.<param>` (strings) and `global.<KEY>` work like in Lua tools; the script is
+- `args.<param>` (strings) and `global.<KEY>` are available; the script is
   not a template, so parameters can never inject code.
 - Output: `console.log(...)` / `print(...)` (objects print as JSON). Helpers:
   `sleep(seconds)`, `env("NAME")`.
@@ -326,27 +287,21 @@ tool_parameters:
   below).
 - No `require`, `process` or process execution; the network only through `http`
   (see below). `timeout` stops a
-  runaway script. `command`, `script`, `sql`, `lua` and `js` are mutually exclusive.
+  runaway script. `command`, `script`, `sql` and `js` are mutually exclusive.
 
 ## Files and databases in scripts
 
-Lua and JavaScript tools get two extra objects, both sandboxed.
+JavaScript tools get two extra objects, both sandboxed.
 
 **`fs` (files):** reads and writes only inside `./storage`. Paths are relative to
 it; `..`, absolute paths and symlinks pointing outside are refused. Functions
-(identical in Lua and JS; errors raise/throw): `fs.readFile(p)` (max 32 MB),
+(errors throw): `fs.readFile(p)` (max 32 MB),
 `fs.writeFile(p, data)` (creates parent folders), `fs.appendFile(p, data)`,
 `fs.exists(p)`, `fs.stat(p)` (`name`, `size`, `isDir`, `modified`),
 `fs.list([dir])` (folders end in `/`), `fs.mkdir(p)`, `fs.remove(p)`.
 
 **`db` (SQLite and DuckDB):** use the SQLite and DuckDB connections defined on the
 **Connections** page, by name.
-
-```lua
-db.exec("scratch", "INSERT INTO t VALUES (?, ?)", {1, "x"})      -- rows affected
-local rows = db.query("scratch", "SELECT * FROM t WHERE id > ?", {0})
-for _, r in ipairs(rows) do print(r.id, r.name) end
-```
 
 ```js
 db.exec("scratch", "INSERT INTO t VALUES (?, ?)", [1, "x"]);     // rows affected
@@ -357,9 +312,7 @@ rows.forEach(r => console.log(r.id, r.name));
 - `db.query(conn, sql [, params])` returns an array of row objects (it also runs
   `INSERT ... RETURNING`); `db.exec(conn, sql [, params])` runs INSERT, UPDATE,
   DELETE and DDL and returns the number of rows affected. Pass values as `?`
-  parameters, never by building the SQL string. In Lua, a NULL column is absent
-  from its row table, and `json.null` passes a NULL parameter (a trailing `nil`
-  would be dropped from the array); in JS, NULL is `null`.
+  parameters, never by building the SQL string. A NULL column is `null`.
 - Only `sqlite` and `duckdb` connections are available to scripts; an unknown
   name raises an error listing the available ones. A script cannot choose a
   file: the connection decides.
@@ -373,44 +326,44 @@ rows.forEach(r => console.log(r.id, r.name));
 
 ## HTTP, JSON and the environment in scripts
 
-Lua and JavaScript scripts (tools and event scripts) can call web services. Only
+JavaScript scripts (tools and event scripts) can call web services. Only
 `http://` and `https://` URLs work; requests time out after 30 s (or the job's
 timeout, if shorter) and responses are capped at 8 MB.
 
 - `http.get(url [, opts])` and `http.post(url, body [, opts])`. `opts` is
-  `{headers = {...}, timeout = seconds}` (Lua) / `{headers: {...}, timeout: seconds}`
-  (JS). A string `body` is sent as-is; a table/object is sent as JSON
+  `{headers: {...}, timeout: seconds}`.
+  A string `body` is sent as-is; an object is sent as JSON
   (`Content-Type: application/json` unless you set one).
 - The result has `status`, `ok` (2xx), `body`, `headers` (lower-case names) and
   `json()`, which decodes the body. A 404 or 500 is not an error: check `ok`.
-  Network failures raise (Lua: use `pcall`) / throw (JS: `try`/`catch`).
-- JSON: Lua has `json.encode(v)` / `json.decode(s)`; JS has the built-in `JSON`.
+  Network failures throw (use `try`/`catch`).
+- JSON: use the built-in `JSON`.
 - `env("NAME")` reads one server environment variable and `environ()` returns all
-  of them as a table/object; `global.<KEY>` holds the global settings.
+  of them as an object; `global.<KEY>` holds the global settings.
 
-```lua
-local r = http.post("https://example.com/hook", {tool = "backup", ok = true},
-                    {headers = {Authorization = "Bearer " .. env("HOOK_TOKEN")}})
-if not r.ok then error("webhook returned " .. r.status) end
-print(r.json().id)
+```js
+const r = http.post("https://example.com/hook", {tool: "backup", ok: true},
+                    {headers: {Authorization: "Bearer " + env("HOOK_TOKEN")}});
+if (!r.ok) throw new Error("webhook returned " + r.status);
+console.log(r.json().id);
 ```
 
 ## Before and after scripts
 
-Any tool can run a script before and after its own script, in `bash`, `js` or
-`lua` (the **Before script** / **After script** sections of the tool editor):
+Any tool can run a script before and after its own script, in `bash` or
+`js` (the **Before script** / **After script** sections of the tool editor):
 
 ```yaml
 before:
-  lang: lua
+  lang: js
   script: |
-    print("starting " .. tool_name .. " as job " .. job_id)
+    console.log("starting " + tool_name + " as job " + job_id)
 after:
   lang: js
   file: scripts/notify.js   # or inline `script:`; relative to the tools folder
 ```
 
-| Available in the script          | bash                | Lua / JavaScript          |
+| Available in the script          | bash                | JavaScript                |
 |----------------------------------|---------------------|---------------------------|
 | `event` (`before` or `after`)    | `$event`            | `event`                   |
 | tool name (the tool's ID)        | `$tool_name`        | `tool_name`               |
@@ -420,7 +373,7 @@ after:
 | global settings                  | `$GLOBAL_<KEY>`     | `global.<KEY>`            |
 | environment variables            | `$NAME`             | `env("NAME")`, `environ()` |
 
-Lua and JS event scripts also get `json`/`JSON`, `http`, `fs` and `db`. Details:
+JS event scripts also get `json`/`JSON`, `http`, `fs` and `db`. Details:
 
 - Output is added to the job's output, each line marked `[before]` or `[after]`.
 - If the before script fails, the tool does **not** run and the job fails.
@@ -453,7 +406,7 @@ after_file:
 They get the variables above (`event` is `before_file` or `after_file`;
 `job_status` is empty) plus:
 
-| Available in the script | bash         | Lua / JavaScript |
+| Available in the script | bash         | JavaScript       |
 |-------------------------|--------------|------------------|
 | file name in the output folder, e.g. `k3x9a0q.csv` | `$file_name` | `file_name` |
 | path of the file (see below) | `$file_path` | `file_path`  |
@@ -499,7 +452,7 @@ new jobs fail with the reason instead of running without the scripts. The file
 is read each time a job is queued, so edits apply immediately (jobs already
 queued keep the scripts they were queued with). It can also be managed through
 the API: `GET /api/global_hooks` and `PUT /api/global_hooks` with
-`{"before": {"lang": "lua", "script": "..."}, "after": {...}, "before_file": {...}, "after_file": {...}}` (an empty script
+`{"before": {"lang": "js", "script": "..."}, "after": {...}, "before_file": {...}, "after_file": {...}}` (an empty script
 removes it).
 
 ## SQL tools (PostgreSQL, MariaDB, MongoDB, SQLite and DuckDB)
@@ -630,6 +583,67 @@ documents (nested values show as JSON, missing fields as `NULL`, up to 1000
 documents); a pipeline ending in `$out`/`$merge` prints `OK, 0 documents`.
 `{{.p | sqlq}}` (and `jsonq`) insert a safely quoted JSON string. OS-user login
 is not available for MongoDB. See `tools/mongodb_orders_per_customer.tool.yaml`.
+
+## mongosh tools
+
+A tool can run a full [MongoDB Shell](https://www.mongodb.com/docs/mongodb-shell/) (`mongosh`)
+script against a stored MongoDB connection, for what the single-collection pipelines of the
+SQL type cannot do: administrative commands, index creation, `find`/`updateMany`/`bulkWrite`
+workflows over several collections, `rs.status()`, `db.stats()` and so on.
+
+```yaml
+title: "mongosh - Count documents in a collection"
+connection: "{{.db}}"
+mongosh: |
+    const name = process.env.collection;
+    print(`${name}: ${db.getCollection(name).countDocuments({})} document(s)`);
+tool_parameters:
+  - param_name: db
+    param_label: MongoDB connection
+    param_type: connection
+    param_driver: mongodb
+    param_options: {}
+  - param_name: collection
+    param_label: Collection
+    param_options: {}
+```
+
+(see `tools/mongosh_example.tool.yaml`). In the tool editor choose the **mongosh** type.
+
+- **Fields:** `mongosh` (inline script) or `mongosh_file` (a file in `./tools`, re-read on every run),
+  plus `connection`, `timeout` and `tool_parameters` as for other tools. It cannot be combined with
+  `command`, `script`, `sql` or `js`. `mongosh` is a tool type only: it is **not** a language for
+  `before`/`after`/`before_file`/`after_file` or global hooks (those stay `bash` and `js`, and
+  can still wrap a mongosh tool).
+- **MongoDB connections only.** `connection` is a stored MongoDB connection name or a template such
+  as `{{.db}}`. A stored connection of another type is refused when the tool is saved (Web UI and
+  `/api/tool_files`) and again, before `mongosh` starts, when it runs. On `param_type: connection`
+  parameters `param_driver` must be `mongodb`; an empty value becomes `mongodb`, and the editor and
+  the Run page only offer MongoDB connections.
+- **Parameters.** Read them from `process.env.<param>` and global settings from
+  `process.env.GLOBAL_<KEY>`: values are data, so they cannot alter the script. Go templates also work:
+  `{{.param | jsonq}}` inserts a JSON/JavaScript string literal (a bare `{{.param}}` is pasted as text),
+  and `{{.global.KEY}}` / `{{.env.VAR}}` are available. `param_env` defaults apply.
+- **Running.** The script is written to a private temporary `.js` file and run as
+  `mongosh <uri> --quiet [--tls ...] --file <tmp>`; stdout and stderr stream into the job output in order,
+  a non-zero exit status fails the job, the `timeout` stops it (and its children), and the
+  temporary file is removed. `db` is the connection's database. Use `print()`, `printjson()` or
+  `console.log()` for output (`--file` does not echo expression values). Works for **Execute**,
+  scheduled runs and **Execute Immediate**, with the usual before/after scripts.
+- **Credentials.** The connection URI (`mongodb://user:password@host:port/database?authSource=...`) is built
+  when the job runs, from the encrypted stored connection, and is not part of the job's command or
+  output (the password is also blanked from anything `mongosh` prints). The connection details are not
+  handed to the script's environment, and `/api/jobs` never returns them. Like any process
+  arguments, the URI is visible to other users of the server through `ps` while `mongosh` runs.
+  The SSL mode maps to `require` = `--tls --tlsAllowInvalidCertificates`, `verify-ca` / `verify-full` =
+  `--tls`, `disable` or empty = no TLS; `authSource` defaults to `admin`.
+- **Atlas, SRV and replica sets.** Set the connection's **Host** to a whole URI such as
+  `mongodb+srv://cluster0.abc.mongodb.net` or `mongodb://a:27017,b:27017/?replicaSet=rs0`. The
+  connection's user, password, database and auth database fill in whatever the URI leaves out (credentials
+  inside the URI win). (SQL tools with a MongoDB connection still need a plain host name.)
+- **The `mongosh` program.** It must be installed on the server. Set `JOBRUNR_MONGOSH_BIN` (or `--mongosh-bin`,
+  or `mongosh_bin` in the config file) to its path; otherwise `mongosh` is looked up on `PATH`. The Docker
+  image installs it. A missing binary fails the job with an error that says so.
 
 ## Authentication and roles
 
@@ -793,6 +807,50 @@ Settings can be used in any tool command under `.global`, for example
 setting is not run: the user gets an error instead. `global` is a reserved name,
 so a tool parameter cannot be called `global`.
 
+## External editors (localhost only)
+
+Editing a long shell, JavaScript or SQL script in a browser textarea is awkward. When
+Job Runner is opened **directly on localhost** (for example `http://localhost:8089`), every
+script editor gets an **Edit Script** button that opens the script in an editor installed on
+that machine: the tool editor's **Script**, **JavaScript** and **SQL** boxes, the
+**Script file** field, the four event scripts (before, before file, after file, after) and the
+same four on the **Global Hooks** page.
+
+- **Inline scripts** are written to a private temporary file (`0600`, with `.sh`, `.js` or `.sql`
+  so the editor highlights it), the editor is started and waited for, and the saved text is put
+  back into the textarea (unsaved edits in the rest of the form are kept; remember to **Save**).
+  The temporary file is always removed.
+- **Script files:** when the script file field is filled in, that file in `./tools` is opened
+  instead (and created empty if it does not exist yet). Paths that leave `./tools` are refused.
+- **Editors** are managed under **Settings > External Editors**: add, edit and delete entries
+  (ID, name, command, arguments, and mode), see whether each program is found on `PATH`, and pick
+  a **default editor**. With a default, **Edit Script** opens it immediately and the caret
+  beside the button picks another one; without one, a dialog asks which editor to use. They are
+  stored in their own bucket in `data/jobrunr.db`, so they are never `{{.global.*}}` or
+  `$GLOBAL_*` variables.
+- **Seeded editors** (added on first start only, so deleting one sticks): `nvim-qt`
+  (Graphical NeoVim, `--nofork`), `nvim` (Text Mode NeoVim), `vim` (Text Mode Vim), `gvim`
+  (Graphical Vim, `--nofork`) and `code` (Visual Studio Code, `--wait`).
+- **Graphical** editors must stay in the foreground until closed (`--wait`, `--nofork`). **Terminal**
+  editors run inside a terminal window started by the **terminal launcher** (a command with
+  `{script}` standing for the script that runs the editor; empty uses the OS default such as
+  `open -a Terminal {script}` on macOS or `x-terminal-emulator -e {script}` on Linux).
+- Editors are started with an explicit argument list (never through a shell), and a request can
+  only name a configured editor, never an arbitrary command.
+
+**Restrictions.** The buttons, the External Editors card and every launch/management request
+are refused (`403`) unless all of these hold: the TCP peer is a loopback address, the `Host`
+header is `localhost`, `127.0.0.1` or `::1`, no reverse-proxy header is present
+(`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `Forwarded`, `X-Real-IP`), and
+`JOBRUNR_PUBLIC_URL` is empty or a loopback URL. Set `JOBRUNR_DISABLE_EXTERNAL_EDITOR=true`
+(or `--disable-external-editor`) to turn the feature off even on localhost. The routes need the
+**administrator** role when authentication is on.
+
+REST (same restrictions): `GET /api/editors`, `PUT /api/editors/:id` (`{"name","command","args","mode"}`),
+`DELETE /api/editors/:id`, `PUT /api/editor_settings` (`{"default","terminal"}`) and
+`POST /api/editors/launch` (`{"editor","kind":"inline"|"file","content","lang","file"}`, answers
+`{"content":"..."}` once the editor is closed).
+
 ## Web UI routes
 
 The UI is plain server-rendered pages; htmx swaps fragments and Server-Sent
@@ -803,7 +861,7 @@ Events stream output.
 | `/` | Job history (auto-refreshing, filterable) |
 | `/run` | Pick a tool, fill in parameters, **Execute** (queue) or **Execute Immediate** |
 | `/jobs/:id` | A job's details and live/replayed output (`/jobs/:id/stream` is the SSE feed) |
-| `/settings` | Global settings (inline edit) |
+| `/settings` | Global settings (inline edit) and, on localhost, External Editors |
 | `/connections` | Stored PostgreSQL/MariaDB/MongoDB/SQLite/DuckDB connections for SQL tools |
 | `/tools`, `/tools/new`, `/tools/:name/edit` | Tool file editor (command or multi-line script) |
 | `/files` | Output folder file manager (list, download, delete) |
@@ -868,12 +926,12 @@ main.go                     Entry point (calls cmd.Execute)
 cmd/                        cobra CLI: serve (default), config; flags bound to viper
 app/web/                    HTML UI: *.templ templates, handlers, SSE, static/ assets (embedded)
 app/backend/                JSON API, tool manager (tool files, rendering)
-app/luarun/                 Embedded Lua interpreter for lua tools
 app/jsrun/                  Embedded JavaScript interpreter for js tools
-app/httpx/                  HTTP client behind the http object of Lua and JS scripts
-app/storefs/                Sandboxed ./storage file access shared by Lua and JS
-app/scriptdb/               SQLite/DuckDB access for Lua and JS scripts
-app/queue/                  BoltDB-backed job queue, worker, settings, watch
+app/httpx/                  HTTP client behind the http object of JS scripts
+app/storefs/                Sandboxed ./storage file access shared by JS scripts
+app/scriptdb/               SQLite/DuckDB access for JS scripts
+app/queue/                  BoltDB-backed job queue, worker, settings, external editors, watch
+app/extedit/                Local editor launching for scripts (localhost only)
 app/config/                 viper configuration (flags, env, .env, config file)
 app/persistence/            Special folders (data, tools, ...)
 data/                       BoltDB database (created at runtime)

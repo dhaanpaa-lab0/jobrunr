@@ -1,4 +1,4 @@
-// Package scriptdb gives scripts (Lua and JavaScript tools) access to the
+// Package scriptdb gives scripts (JavaScript tools) access to the
 // stored SQLite and DuckDB connections. Scripts name a connection; the files
 // themselves always live in the data folder (see sqlrun.DataPath).
 package scriptdb

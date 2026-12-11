@@ -10,6 +10,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/filesystem"
+	"nexussds.com/jobrunr/app/backend"
 )
 
 //go:embed static
@@ -47,6 +48,13 @@ func Register(app *fiber.App) {
 	app.Put("/settings/:key", settingUpdate)
 	app.Delete("/settings/:key", settingDelete)
 
+	app.Post("/editors", editorCreate)
+	app.Get("/editors/:id/edit", editorEditPage)
+	app.Get("/editors/:id", editorRowView)
+	app.Put("/editors/:id", editorUpdate)
+	app.Delete("/editors/:id", editorDelete)
+	app.Put("/editor-settings", editorSettingsUpdate)
+
 	app.Get("/hooks", hooksPage)
 	app.Put("/hooks", hooksSave)
 
@@ -63,6 +71,7 @@ func Register(app *fiber.App) {
 	app.Get("/tools", toolsPage)
 	app.Get("/tools/new", toolNewPage)
 	app.Post("/tools", toolCreate)
+	app.Post("/tools/edit-external", backend.LaunchEditorHandler)
 	app.Get("/tools/:name/edit", toolEditPage)
 	app.Put("/tools/:name", toolUpdate)
 	app.Delete("/tools/:name", toolDelete)

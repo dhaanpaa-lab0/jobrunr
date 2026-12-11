@@ -1,0 +1,5 @@
+Create another tool script type this will not be a before or after script type. This is for running mongosh with a specific connection and then running a mongosh script
+
+Allow for parameters too as well as for mongosh script types the only connections allowed to be used are mongodb connection types
+
+

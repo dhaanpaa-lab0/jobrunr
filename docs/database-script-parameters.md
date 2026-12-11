@@ -244,5 +244,5 @@ and a JSON key is a string, so this works:
   Use `NULLIF({{.v | sqlq}}, '')` if blank should mean NULL.
 - **Restrict who can run powerful tools**: use `disable_immediate` and
   `submit_password_hash` for tools that can change data.
-- Lua tools are different: their parameters are in the `args` table, not
+- JavaScript tools are different: their parameters are in the `args` object, not
   templates. See the README.

@@ -7,16 +7,15 @@ import (
 	"strings"
 
 	"nexussds.com/jobrunr/app/jsrun"
-	"nexussds.com/jobrunr/app/luarun"
 	"nexussds.com/jobrunr/app/queue"
 )
 
 // EventScript is a script that runs before or after the tool's own script, in
-// bash, JavaScript or Lua. It is given the event ("before" or "after"),
+// bash or JavaScript. It is given the event ("before" or "after"),
 // tool_name and job_id (and job_status for "after"), plus the job's parameters,
 // the global settings and the server's environment variables. See queue.RunHook.
 type EventScript struct {
-	Lang   string `yaml:"lang,omitempty" json:"lang,omitempty"` // "bash", "js" or "lua"
+	Lang   string `yaml:"lang,omitempty" json:"lang,omitempty"` // "bash" or "js"
 	Script string `yaml:"script,omitempty" json:"script,omitempty"`
 	// File takes the script from a file relative to the tools folder instead
 	// of Script, like the tool's own script_file.
@@ -43,14 +42,12 @@ func (e *EventScript) check(name string) error {
 		if err := jsrun.Check(e.Script); err != nil {
 			return fmt.Errorf("%s script: JavaScript syntax error: %v", name, err)
 		}
-	case queue.HookLua:
-		if err := luarun.Check(e.Script); err != nil {
-			return fmt.Errorf("%s script: Lua syntax error: %v", name, err)
-		}
+	case "lua":
+		return fmt.Errorf("%s script: %w", name, queue.ErrLuaRemoved)
 	case "":
-		return fmt.Errorf("%s script: choose a language (bash, js or lua)", name)
+		return fmt.Errorf("%s script: choose a language (bash or js)", name)
 	default:
-		return fmt.Errorf("%s script: unknown language %q (use bash, js or lua)", name, e.Lang)
+		return fmt.Errorf("%s script: unknown language %q (use bash or js)", name, e.Lang)
 	}
 	return nil
 }
@@ -72,10 +69,10 @@ func (t *Tool) validateHooks() error {
 	return nil
 }
 
-// UsesEmbeddedScripts reports whether anything the tool runs is Lua or
+// UsesEmbeddedScripts reports whether anything the tool runs is
 // JavaScript, which may use the stored SQLite/DuckDB connections.
 func (t *Tool) UsesEmbeddedScripts() bool {
-	return t.IsLua() || t.IsJS() ||
+	return t.IsJS() ||
 		(!t.Before.Empty() && t.Before.Lang != queue.HookBash) ||
 		(!t.After.Empty() && t.After.Lang != queue.HookBash) ||
 		(!t.BeforeFile.Empty() && t.BeforeFile.Lang != queue.HookBash) ||
@@ -83,8 +80,8 @@ func (t *Tool) UsesEmbeddedScripts() bool {
 }
 
 // RenderHooks builds the before and after event scripts for a job. extraEnv is
-// added to the Lua/JavaScript ones (the stored embedded connections). Like the
-// tool's own Lua and JavaScript, the scripts are not templates: values reach
+// added to the JavaScript ones (the stored embedded connections). Like the
+// tool's own JavaScript, the scripts are not templates: values reach
 // them as data. Either result is nil when that script is not configured.
 func (t *Tool) RenderHooks(args map[string]any, globals map[string]string, extraEnv []string) (before, after *queue.Hook, err error) {
 	build, err := t.hookBuilder(args, globals, extraEnv)

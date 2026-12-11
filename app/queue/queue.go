@@ -21,7 +21,6 @@ import (
 	bolt "go.etcd.io/bbolt"
 	"golang.org/x/crypto/bcrypt"
 	"nexussds.com/jobrunr/app/jsrun"
-	"nexussds.com/jobrunr/app/luarun"
 	"nexussds.com/jobrunr/app/sqlrun"
 )
 
@@ -42,6 +41,7 @@ var (
 	bucketOutput    = []byte("output")    // id -> nested bucket (seq -> line)
 	bucketSettings  = []byte("settings")  // key -> value (global settings)
 	bucketScheduled = []byte("scheduled") // runAt unix nanos (8 bytes) + id -> id
+	bucketEditors   = []byte("editors")   // external editor definitions (see editors.go)
 	bucketAuth      = []byte("auth")      // authentication config and sessions (see auth.go)
 
 	ErrNotFound = errors.New("job not found")
@@ -147,19 +147,11 @@ func ExecSQL(ctx context.Context, script string, env []string, emit func(string)
 	return sqlrun.Run(ctx, conn, script, emit)
 }
 
-// ShellLua marks a job whose Command is a Lua script run in-process (see
-// luarun); its parameters and globals travel in Env (luarun.EncodeInput).
-const ShellLua = "@lua"
+// ErrLuaRemoved is reported for jobs queued before Lua support was removed.
+var ErrLuaRemoved = errors.New("Lua tool support has been removed; migrate this tool to JavaScript (js)")
 
-// ExecLua runs a Lua script, emitting its output line by line.
-func ExecLua(ctx context.Context, script string, env []string, emit func(string)) error {
-	in, err := luarun.DecodeInput(env)
-	if err != nil {
-		return err
-	}
-	in.Env = env
-	return luarun.Run(ctx, script, in, emit)
-}
+// shellLegacyLua is the shell of jobs queued while Lua was supported.
+const shellLegacyLua = "@lua"
 
 // ShellJS marks a job whose Command is a JavaScript run in-process (see
 // jsrun); its parameters and globals travel in Env (jsrun.EncodeInput).
@@ -175,16 +167,18 @@ func ExecJS(ctx context.Context, script string, env []string, emit func(string))
 	return jsrun.Run(ctx, script, in, emit)
 }
 
-// ExecInProcess runs jobs that are not processes (SQL, Lua, JavaScript). ok is false when
-// shell names neither.
+// ExecInProcess runs jobs that are not plain commands (SQL, JavaScript, mongosh).
+// ok is false when shell names none of them.
 func ExecInProcess(ctx context.Context, shell, script string, env []string, emit func(string)) (err error, ok bool) {
 	switch shell {
 	case ShellSQL:
 		return ExecSQL(ctx, script, env, emit), true
-	case ShellLua:
-		return ExecLua(ctx, script, env, emit), true
+	case shellLegacyLua:
+		return ErrLuaRemoved, true
 	case ShellJS:
 		return ExecJS(ctx, script, env, emit), true
+	case ShellMongosh:
+		return ExecMongosh(ctx, script, env, emit), true
 	}
 	return nil, false
 }
@@ -221,12 +215,12 @@ func Open(path string, workers int) (*Queue, error) {
 	}
 	q := &Queue{db: db, secretKey: key, keySource: keySource, keyPath: keyPath, wake: make(chan struct{}, 1024), notify: make(chan struct{}), stop: make(chan struct{})}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, b := range [][]byte{bucketJobs, bucketPending, bucketOutput, bucketSettings, bucketConnections, bucketScheduled, bucketAuth} {
+		for _, b := range [][]byte{bucketJobs, bucketPending, bucketOutput, bucketSettings, bucketConnections, bucketScheduled, bucketAuth, bucketEditors} {
 			if _, err := tx.CreateBucketIfNotExists(b); err != nil {
 				return err
 			}
 		}
-		return nil
+		return seedEditors(tx)
 	})
 	if err != nil {
 		db.Close()

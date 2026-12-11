@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"nexussds.com/jobrunr/app/jsrun"
-	"nexussds.com/jobrunr/app/luarun"
 	"nexussds.com/jobrunr/app/sqlrun"
 )
 
@@ -19,14 +18,13 @@ import (
 const (
 	HookBash = "bash"
 	HookJS   = "js"
-	HookLua  = "lua"
 )
 
 // Hook is a script that runs before or after a tool's own script. Everything it
 // needs is captured when the job is created, so it runs the same way later.
 type Hook struct {
 	Label  string            `json:"label,omitempty"` // shown in the output, e.g. "global before"; default is the event name
-	Lang   string            `json:"lang"`            // bash, js or lua
+	Lang   string            `json:"lang"`            // bash or js
 	Script string            `json:"script"`
 	Args   map[string]string `json:"args,omitempty"`   // the job's parameters
 	Global map[string]string `json:"global,omitempty"` // the global settings
@@ -77,12 +75,12 @@ func (e HookEvent) vars() map[string]string {
 //   - bash: `bash -c`; the server's environment plus event, tool_name, job_id,
 //     job_status (empty before), each job parameter by name and each global
 //     setting as GLOBAL_<KEY>.
-//   - lua / js: the variables above as globals, plus args, global, env(name) and
+//   - js: the variables above as globals, plus args, global, env(name) and
 //     environ(), and the same helpers as a tool script (json, http, fs, db).
 func RunHook(ctx context.Context, h Hook, ev HookEvent, emit func(string)) error {
 	switch h.Lang {
-	case HookLua:
-		return luarun.Run(ctx, h.Script, luarun.Input{Args: h.Args, Global: h.Global, Env: h.Env, Vars: ev.vars()}, emit)
+	case "lua":
+		return ErrLuaRemoved
 	case HookJS:
 		return jsrun.Run(ctx, h.Script, jsrun.Input{Args: h.Args, Global: h.Global, Env: h.Env, Vars: ev.vars()}, emit)
 	case HookBash:

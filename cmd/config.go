@@ -17,6 +17,8 @@ var configCmd = &cobra.Command{
 		fmt.Fprintf(out, "port:           %s\n", config.Port())
 		fmt.Fprintf(out, "workers:        %d\n", config.Workers())
 		fmt.Fprintf(out, "retention_days: %d\n", int(config.RetentionPeriod().Hours()/24))
+		fmt.Fprintf(out, "disable_external_editor: %t\n", config.DisableExternalEditor())
+		fmt.Fprintf(out, "mongosh_bin:    %s\n", config.MongoshBin())
 	},
 }
 

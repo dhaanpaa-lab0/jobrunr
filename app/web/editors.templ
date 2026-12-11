@@ -1,0 +1,248 @@
+package web
+
+import (
+	"nexussds.com/jobrunr/app/backend"
+)
+
+// EditorChoice is an editor offered in the Edit Script menu.
+type EditorChoice struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Command string `json:"command"`
+	Mode    string `json:"mode"`
+}
+
+// EditorUI says whether Edit Script buttons are shown (only on direct
+// localhost) and which editors they offer.
+type EditorUI struct {
+	Enabled bool           `json:"enabled"`
+	Default string         `json:"default"`
+	Editors []EditorChoice `json:"editors"`
+}
+
+// EditorsView is the External Editors card on the settings page.
+type EditorsView struct {
+	Editors         []backend.EditorStatus
+	Default         string
+	Terminal        string
+	DefaultTerminal string
+	Editing         string // ID of the editor shown as a form row
+}
+
+// EditorsCard is the External Editors section of the settings page.
+templ EditorsCard(v EditorsView) {
+	@Card("External Editors") {
+		<div id="editors-section">
+			@EditorsSection(v)
+		</div>
+	}
+}
+
+templ EditorsSection(v EditorsView) {
+	<p class="text-muted">
+		Shown because Job Runner is opened directly on localhost. Script editors then get an <strong>Edit Script</strong>
+		button that opens the script in one of these programs on this machine; the text comes back into the page when
+		you close the editor. Graphical editors must be started so that they wait until closed
+		(<code>--wait</code>, <code>--nofork</code>); text-mode editors open in a terminal window using the launcher below.
+	</p>
+	<form
+		class="row g-2 mb-3"
+		hx-post="/editors"
+		hx-target="#editors-section"
+		hx-swap="innerHTML"
+	>
+		<div class="col-md-2">
+			<input name="id" class="form-control" placeholder="ID" maxlength="64" pattern="[A-Za-z0-9_.\-]{1,64}" required aria-label="Editor ID"/>
+		</div>
+		<div class="col-md-3">
+			<input name="name" class="form-control" placeholder="Display name" maxlength="200" required aria-label="Editor name"/>
+		</div>
+		<div class="col-md-2">
+			<input name="command" class="form-control font-monospace" placeholder="Command" maxlength="200" required aria-label="Editor command"/>
+		</div>
+		<div class="col-md-2">
+			<input name="args" class="form-control font-monospace" placeholder="Arguments" maxlength="200" aria-label="Editor arguments"/>
+		</div>
+		<div class="col-md-2">
+			<select name="mode" class="form-select" aria-label="Editor mode">
+				<option value="graphical">Graphical</option>
+				<option value="terminal">Terminal</option>
+			</select>
+		</div>
+		<div class="col-md-1 d-grid">
+			<button type="submit" class="btn btn-primary">Add</button>
+		</div>
+	</form>
+	<div class="table-responsive">
+		<table class="table table-hover align-middle">
+			<thead>
+				<tr><th>ID</th><th>Name</th><th>Command</th><th>Mode</th><th>Default</th><th></th></tr>
+			</thead>
+			<tbody>
+				if len(v.Editors) == 0 {
+					<tr><td colspan="6" class="text-muted">No editors configured.</td></tr>
+				}
+				for _, e := range v.Editors {
+					if e.ID == v.Editing {
+						@editorEditRow(e)
+					} else {
+						@editorRow(e, v.Default == e.ID)
+					}
+				}
+			</tbody>
+		</table>
+	</div>
+	<div class="row g-3">
+		<div class="col-md-5">
+			<label class="form-label" for="ed-default">Default editor</label>
+			<select
+				id="ed-default"
+				name="default"
+				class="form-select"
+				hx-put="/editor-settings"
+				hx-trigger="change"
+				hx-target="#editors-section"
+				hx-swap="innerHTML"
+				hx-include="#ed-terminal"
+			>
+				<option value="">(None: prompt each time)</option>
+				for _, e := range v.Editors {
+					<option value={ e.ID } selected?={ v.Default == e.ID }>{ e.Name } ({ e.Command })</option>
+				}
+			</select>
+			<div class="form-text">Edit Script opens this editor straight away; the caret next to the button picks another one.</div>
+		</div>
+		<div class="col-md-7">
+			<label class="form-label" for="ed-terminal">Terminal launcher (text-mode editors)</label>
+			<input
+				id="ed-terminal"
+				name="terminal"
+				value={ v.Terminal }
+				class="form-control font-monospace"
+				maxlength="400"
+				placeholder={ v.DefaultTerminal }
+				hx-put="/editor-settings"
+				hx-trigger="change"
+				hx-target="#editors-section"
+				hx-swap="innerHTML"
+				hx-include="#ed-default"
+			/>
+			<div class="form-text">
+				Command that opens a terminal window running a script; <code>{ "{script}" }</code> stands for the script that starts the
+				editor. Leave empty for the default shown.
+			</div>
+		</div>
+	</div>
+}
+
+templ editorRow(e backend.EditorStatus, isDefault bool) {
+	<tr>
+		<td><code>{ e.ID }</code></td>
+		<td>{ e.Name }</td>
+		<td>
+			<code>{ e.Command }</code>
+			if e.Args != "" {
+				<code class="text-muted">{ e.Args }</code>
+			}
+			if e.Found {
+				<span class="badge bg-success ms-1">found</span>
+			} else {
+				<span class="badge bg-warning text-dark ms-1" title="Not found on the server's PATH">not found</span>
+			}
+		</td>
+		<td>{ e.Mode }</td>
+		<td>
+			if isDefault {
+				<span class="badge bg-primary">default</span>
+			}
+		</td>
+		<td class="text-end text-nowrap">
+			<button
+				type="button"
+				class="btn btn-sm btn-outline-primary me-1"
+				hx-get={ "/editors/" + e.ID + "/edit" }
+				hx-target="#editors-section"
+				hx-swap="innerHTML"
+			>Edit</button>
+			<button
+				type="button"
+				class="btn btn-sm btn-outline-danger"
+				hx-delete={ "/editors/" + e.ID }
+				hx-confirm={ "Delete editor \"" + e.Name + "\"?" }
+				hx-target="#editors-section"
+				hx-swap="innerHTML"
+			>Delete</button>
+		</td>
+	</tr>
+}
+
+templ editorEditRow(e backend.EditorStatus) {
+	<tr>
+		<td><code>{ e.ID }</code></td>
+		<td><input name="name" value={ e.Name } class="form-control form-control-sm" maxlength="200" required aria-label="Editor name"/></td>
+		<td>
+			<input name="command" value={ e.Command } class="form-control form-control-sm font-monospace mb-1" maxlength="200" required aria-label="Editor command"/>
+			<input name="args" value={ e.Args } class="form-control form-control-sm font-monospace" maxlength="200" placeholder="Arguments" aria-label="Editor arguments"/>
+		</td>
+		<td>
+			<select name="mode" class="form-select form-select-sm" aria-label="Editor mode">
+				<option value="graphical" selected?={ e.Mode == "graphical" }>graphical</option>
+				<option value="terminal" selected?={ e.Mode == "terminal" }>terminal</option>
+			</select>
+		</td>
+		<td></td>
+		<td class="text-end text-nowrap">
+			<button
+				type="button"
+				class="btn btn-sm btn-primary me-1"
+				hx-put={ "/editors/" + e.ID }
+				hx-include="closest tr"
+				hx-target="#editors-section"
+				hx-swap="innerHTML"
+			>Save</button>
+			<button
+				type="button"
+				class="btn btn-sm btn-secondary"
+				hx-get={ "/editors/" + e.ID }
+				hx-target="#editors-section"
+				hx-swap="innerHTML"
+			>Cancel</button>
+		</td>
+	</tr>
+}
+
+// editorSupport carries the editor list to app.js and holds the picker dialog
+// used when no default editor is set. Render it once per page with Edit Script buttons.
+templ editorSupport(ui EditorUI) {
+	if ui.Enabled {
+		@templ.JSONScript("ext-editor-config", ui)
+		<dialog id="ext-editor-dialog" class="rounded border p-3" style="min-width: 20rem">
+			<h6>Choose an editor</h6>
+			<div class="list-group mb-3" data-ext-dialog-list></div>
+			<button type="button" class="btn btn-secondary btn-sm" data-ext-dialog-cancel>Cancel</button>
+		</dialog>
+	}
+}
+
+// editScriptButton opens a script in a local editor (only on direct localhost).
+// target is the textarea selector, file the selector of the script file input
+// (when it has a value that file is edited instead), langSelect an optional
+// language <select> selector, and fileOnly edits just the file.
+templ editScriptButton(ui EditorUI, target, file, lang, langSelect string, fileOnly bool) {
+	if ui.Enabled {
+		<span
+			class="btn-group btn-group-sm"
+			data-ext-edit
+			data-target={ target }
+			data-file={ file }
+			data-lang={ lang }
+			data-lang-select={ langSelect }
+			data-file-only?={ fileOnly }
+		>
+			<button type="button" class="btn btn-outline-secondary" data-ext-run>Edit Script</button>
+			if ui.Default != "" {
+				<button type="button" class="btn btn-outline-secondary dropdown-toggle dropdown-toggle-split" data-ext-caret aria-label="Choose another editor" title="Choose another editor"></button>
+			}
+		</span>
+	}
+}

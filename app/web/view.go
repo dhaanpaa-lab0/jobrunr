@@ -182,8 +182,8 @@ func formFromToolFile(tf toolmanager.ToolFile) ToolForm {
 	switch {
 	case has(tf.JS, tf.JSFile):
 		f.Mode, f.JS, f.File = "js", tf.JS, tf.JSFile
-	case has(tf.Lua, tf.LuaFile):
-		f.Mode, f.Lua, f.File = "lua", tf.Lua, tf.LuaFile
+	case has(tf.Mongosh, tf.MongoshFile):
+		f.Mode, f.Mongosh, f.File, f.Connection = "mongosh", tf.Mongosh, tf.MongoshFile, tf.Connection
 	case has(tf.SQL, tf.SQLFile):
 		f.Mode, f.SQL, f.File, f.Connection = "sql", tf.SQL, tf.SQLFile, tf.Connection
 	case has(tf.Script, tf.ScriptFile):
@@ -191,7 +191,7 @@ func formFromToolFile(tf toolmanager.ToolFile) ToolForm {
 	}
 	if f.File != "" {
 		// The text lives in the file; the editor shows only the reference.
-		f.JS, f.Lua, f.SQL, f.Script = "", "", "", ""
+		f.JS, f.SQL, f.Script, f.Mongosh = "", "", "", ""
 	} else if f.Mode == "script" {
 		f.Script = tf.Script
 	}
