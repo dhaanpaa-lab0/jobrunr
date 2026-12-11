@@ -7,6 +7,22 @@ vars:
   MONGO_PORT: 27017
   MONGO_USER: root
   MONGO_PASSWORD: example
+  # Where completed features are recorded.
+  IMPLEMENTED_FILE: docs/IMPLEMENTED_FEATURES.md
+  # Editors in order of preference; first one found on PATH wins.
+  # Override with: task scratchfile EDITORS="vim code"
+  EDITORS: nvim-qt nvim vim code
+  # Prompt sent to the AI CLIs; the note text is piped in on stdin (claude) or appended (agy).
+  FEATURE_PROMPT: >-
+    The note below is a rough note. Turn it into a feature specification in
+    Markdown with these sections: Title, UI Types (this is where a user can edit what goes here or the agent can prompt for), Summary, Motivation, Requirements,
+    Acceptance Criteria, Open Questions. Output only the Markdown document.
+  # Prompt for the implement-* tasks.
+  IMPLEMENT_PROMPT: >-
+    Read the feature specification and implement it in this repository,
+    following existing conventions. Make the code changes directly and
+    summarize what you did. For small changes that are not a numbered feature,
+    log a row in docs/HOTFIX.md instead.
 
 tasks:
   default:
@@ -185,3 +201,139 @@ tasks:
     desc: Stop and remove the example MongoDB container (its data goes with it)
     cmds:
       - docker rm -f {{.MONGO_NAME}}
+
+  _edit:
+    internal: true
+    requires:
+      vars: [FILE]
+    cmds:
+      - |
+        for ed in {{.EDITORS}}; do
+          if command -v "$ed" >/dev/null 2>&1; then
+            echo "Opening {{.FILE}} with $ed"
+            case "$ed" in
+              nvim-qt) exec nvim-qt --nofork "{{.FILE}}" ;;
+              code)    exec code --wait "{{.FILE}}" ;;
+              *)       exec "$ed" "{{.FILE}}" ;;
+            esac
+          fi
+        done
+        echo "No editor found from: {{.EDITORS}}" >&2
+        exit 1
+
+  _record:
+    internal: true
+    desc: Append a feature's ID and title to the implemented features table
+    requires:
+      vars: [ID]
+    cmds:
+      - |
+        FEATURE="./features/feature.{{.ID}}.md"
+        OUT="{{.IMPLEMENTED_FILE}}"
+        # Prefer the first non-blank line under a "Title" heading; else the first heading.
+        TITLE=$(awk '/^#+ *[Tt]itle *$/ {f=1; next} f && NF {print; exit}' "$FEATURE" | sed -E 's/^#+ +//; s/^[Tt]itle: *//; s/[*_`]//g')
+        [ -n "$TITLE" ] || TITLE=$(grep -m1 -E '^#+ ' "$FEATURE" | sed -E 's/^#+ +//; s/^[Tt]itle: *//')
+        TITLE=${TITLE:-"(untitled)"}
+        mkdir -p "$(dirname "$OUT")"
+        if [ ! -f "$OUT" ]; then
+          printf '# Implemented Features\n\n| ID | Title |\n|----|-------|\n' > "$OUT"
+        fi
+        if grep -qE "^\| {{.ID}} \|" "$OUT"; then
+          echo "Feature {{.ID}} already listed in $OUT"
+        else
+          printf '| %s | %s |\n' "{{.ID}}" "$TITLE" >> "$OUT"
+          echo "Recorded feature {{.ID}} ($TITLE) in $OUT"
+        fi
+
+  scratchfile:
+    desc: Edit a new scratch note file in the ./notes folder
+    vars:
+      NOTE_ID:
+        sh: |
+          last=$(ls ./notes/ 2>/dev/null | grep -E '^note\.[0-9]{5}\.txt$' | sed -E 's/^note\.0*([0-9]+)\.txt$/\1/' | sort -n | tail -1)
+          printf '%05d' $(( ${last:-0} + 1 ))
+
+    cmds:
+      - mkdir -pv ./notes
+      - echo {{.NOTE_ID}}
+      - touch ./notes/note.{{.NOTE_ID}}.txt
+      - task: _edit
+        vars:
+          FILE: "./notes/note.{{.NOTE_ID}}.txt"
+
+  feature-agy:
+    desc: "Create features/feature.NNNNN.md from a note using Google Antigravity (agy) (usage: task feature-agy NOTE_ID=7)"
+    requires:
+      vars: [NOTE_ID]
+    vars:
+      ID:
+        sh: printf '%05d' $(echo "{{.NOTE_ID}}" | sed -E 's/^0+//; s/^$/0/')
+    cmds:
+      - mkdir -pv ./features
+      - |
+        test -f ./notes/note.{{.ID}}.txt || { echo "notes/note.{{.ID}}.txt not found" >&2; exit 1; }
+        # agy -p does not read stdin, so embed the note text in the prompt itself.
+        PROMPT="{{.FEATURE_PROMPT}}"$'\n\nNOTE:\n'"$(cat ./notes/note.{{.ID}}.txt)"
+        agy -p "$PROMPT" > ./features/feature.{{.ID}}.md
+        echo "Wrote ./features/feature.{{.ID}}.md"
+
+  feature-claude:
+    desc: "Create features/feature.NNNNN.md from a note using Claude (usage: task feature-claude NOTE_ID=7)"
+    requires:
+      vars: [NOTE_ID]
+    vars:
+      ID:
+        sh: printf '%05d' $(echo "{{.NOTE_ID}}" | sed -E 's/^0+//; s/^$/0/')
+    cmds:
+      - mkdir -pv ./features
+      - |
+        test -f ./notes/note.{{.ID}}.txt || { echo "notes/note.{{.ID}}.txt not found" >&2; exit 1; }
+        cat ./notes/note.{{.ID}}.txt | claude -p "{{.FEATURE_PROMPT}}" > ./features/feature.{{.ID}}.md
+        echo "Wrote ./features/feature.{{.ID}}.md"
+
+  feature-edit:
+    desc: "Edit features/feature.NNNNN.md in your preferred editor (usage: task feature-edit NOTE_ID=7)"
+    requires:
+      vars: [NOTE_ID]
+    vars:
+      ID:
+        sh: printf '%05d' $(echo "{{.NOTE_ID}}" | sed -E 's/^0+//; s/^$/0/')
+    preconditions:
+      - sh: test -f ./features/feature.{{.ID}}.md
+        msg: "features/feature.{{.ID}}.md not found"
+    cmds:
+      - task: _edit
+        vars:
+          FILE: "./features/feature.{{.ID}}.md"
+
+  implement-claude:
+    desc: "Implement a feature with Claude, then record it in the implemented table (usage: task implement-claude NOTE_ID=7)"
+    requires:
+      vars: [NOTE_ID]
+    vars:
+      ID:
+        sh: printf '%05d' $(echo "{{.NOTE_ID}}" | sed -E 's/^0+//; s/^$/0/')
+    preconditions:
+      - sh: test -f ./features/feature.{{.ID}}.md
+        msg: "features/feature.{{.ID}}.md not found"
+    cmds:
+      - claude --permission-mode acceptEdits -p "{{.IMPLEMENT_PROMPT}} The feature spec is in ./features/feature.{{.ID}}.md"
+      - task: _record
+        vars:
+          ID: "{{.ID}}"
+
+  implement-agy:
+    desc: "Implement a feature with Antigravity (agy), then record it in the implemented table (usage: task implement-agy NOTE_ID=7)"
+    requires:
+      vars: [NOTE_ID]
+    vars:
+      ID:
+        sh: printf '%05d' $(echo "{{.NOTE_ID}}" | sed -E 's/^0+//; s/^$/0/')
+    preconditions:
+      - sh: test -f ./features/feature.{{.ID}}.md
+        msg: "features/feature.{{.ID}}.md not found"
+    cmds:
+      - agy --mode accept-edits -p "{{.IMPLEMENT_PROMPT}} The feature spec is in ./features/feature.{{.ID}}.md"
+      - task: _record
+        vars:
+          ID: "{{.ID}}"
